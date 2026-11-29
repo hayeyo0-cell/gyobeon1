@@ -1421,8 +1421,10 @@ function App() {
     const canUseMyAnchorForTeam = viewTeam === mySelection?.teamKey && String(mySelection?.name || "").trim() && mySelection?.code && hasPersonInTeam(team, mySelection.name);
     if (hasRemoteRosterForTeam(viewTeam, remoteRoster)) { grid = buildRemoteShiftedGrid(viewTeam, team, remoteRoster, browseDate, overrides); } else if (canUseMyAnchorForTeam) { grid = buildAssignedGrid(team, mySelection.name, normalizeToFixedCode(team, mySelection.code), diffDays(mySelection.anchorDate || getResolvedBaseDate(viewTeam, team, remoteRoster), browseDate), overrides); } else { const teamAnchor = buildTeamAnchorFromZip(currentViewTeam); grid = buildAssignedGrid(team, teamAnchor.name, teamAnchor.code, diffDays(teamAnchor.anchorDate || getResolvedBaseDate(viewTeam, team, remoteRoster), browseDate), overrides); }
     if (viewTeam === mySelection?.teamKey && mySelection?.code && String(mySelection?.name || "").trim() && !hasRemoteRosterForTeam(viewTeam, remoteRoster)) { const myCode = normalizeToFixedCode(currentViewTeam, getMyCodeForDate(currentViewTeam, browseDate, mySelection)); grid = grid.map((cell) => { if (normalizeToFixedCode(currentViewTeam, cell.code) === myCode) return { ...cell, name: mySelection.name, displayName: mySelection.name }; return cell; }); }
+    // 확정한 교번변경 - 그날 바꾼 두 사람의 이름을 서로 바꿔 넣어요 (전체 탭과 같은 방식)
+    grid = applySwapsToGrid(grid, viewTeam, browseDate, overrides);
     const diaOrder = findDiaOrder(team);
-    let rows = diaOrder.map((code) => { const found = grid.find((item) => normalizeCodeKey(item.code) === normalizeCodeKey(code)); return { code, idx: found?.idx ?? -1, name: found?.name || "-", displayName: found?.displayName || found?.name || "-", teamKey: viewTeam }; });
+    let rows = diaOrder.map((code) => { const found = grid.find((item) => normalizeCodeKey(item.code) === normalizeCodeKey(code)); return { code, idx: found?.idx ?? -1, name: found?.name || "-", displayName: found?.displayName || found?.name || "-", teamKey: viewTeam, swappedFrom: found?.swappedFrom }; });
     // 내가 대기·휴무인 날 충당 교번을 지정해 뒀으면:
     // - 충당 교번 줄(예: 24d)에는 그날 내가 들어가요 (원래 주인은 그날 안 보여요)
     // - 원래 내 줄(예: 대1)에는 "→ 24d 충당"만 표시해요 (이름이 두 번 나오지 않게)
@@ -1448,7 +1450,7 @@ function App() {
       }
     }
     return rows;
-  }, [currentViewTeam, browseDate, overrides, remoteRoster, viewTeam, mySelection, selectedTeam]);
+  }, [currentViewTeam, browseDate, overrides, remoteRoster, viewTeam, mySelection, selectedTeam, confirmedSwaps]);
 
   function findDiaOrder(team) { return team?.diaOrder?.length ? team.diaOrder : getGyobunOrder(team); }
 
