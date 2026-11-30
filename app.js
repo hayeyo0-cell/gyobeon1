@@ -713,7 +713,9 @@ function App() {
   const [officialFillNotice, setOfficialFillNotice] = useState(null);
   const [officialFillReload, setOfficialFillReload] = useState(0); // 설정에서 다시 불러오기·끄기/켜기
   const [officialFillOff, setOfficialFillOffState] = useState(() => isOfficialFillOff());
-  const [officialFillStatus, setOfficialFillStatus] = useState(""); // 설정에 보여줄 불러오기 결과 (문제 찾기용) // 🆕 "충당 교번이 지정됐어요" 팝업 내용
+  const [officialFillStatus, setOfficialFillStatus] = useState("");
+  const [pushOn, setPushOn] = useState(() => { try { return localStorage.getItem(LS_PUSH_ON) === "1" && typeof Notification !== "undefined" && Notification.permission === "granted"; } catch { return false; } });
+  const [pushBusy, setPushBusy] = useState(false); // 설정에 보여줄 불러오기 결과 (문제 찾기용) // 🆕 "충당 교번이 지정됐어요" 팝업 내용
   const [frameChanged, setFrameChanged] = useState(false); // 새 기본자료에서 내 소속 교번틀이 바뀜 → 내 교번 다시 확인
   const [lastSeenPublishedAt, setLastSeenPublishedAt] = useState(localStorage.getItem(LS_LAST_SEEN_PUBLISHED_AT) || "");
   const [holidayVersion, setHolidayVersion] = useState(0);
@@ -1702,7 +1704,7 @@ function App() {
     const today = getKoreaToday();
     // "기준 날짜"를 오늘로 미리 채우는 거니까, "오늘 교번"도 원래 저장된 기준교번(예전 값)이 아니라
     // 오늘 날짜 기준으로 실제 계산한 교번으로 미리 채워둬요 - 두 값이 서로 안 맞는 조합으로
-  // 보이지 않게(예: 기준날짜는 오늘인데 교번은 반년 전 값인 것처럼 보이는 것 방지).
+    // 보이지 않게(예: 기준날짜는 오늘인데 교번은 반년 전 값인 것처럼 보이는 것 방지).
     const team = effectiveData?.[nextTeam];
     const todayCode = team ? getMyCodeForDate(team, today, mySelection) : "";
     setDraftCode(todayCode || String(mySelection?.code || "").trim());
@@ -2561,7 +2563,7 @@ function App() {
                             </tr>
                           </thead>
                           <tbody>
-                            <tr>
+                              <tr>
                               <td className="group-name-cell sticky-col" style={{ minWidth: "48px", width: "48px" }}>
                                 <div className="group-name-cell-inner"><div className="name-txt" style={{ fontWeight: "800", fontSize: "13px" }}>{displayA}</div></div>
                               </td>
@@ -2691,6 +2693,15 @@ function App() {
                   <button className="modal-btn" style={{ width: "auto", height: 38, padding: "0 12px", margin: 0, fontSize: 13 }} disabled={officialFillOff} onClick={() => setOfficialFillReload((v) => v + 1)}>🔄 다시 불러오기</button>
                 </div>
                 <div className="help-text" style={{ margin: "6px 0 0", fontSize: 12 }}>마지막 확인: {officialFillStatus || "아직 안 불러옴"}</div>
+                <button className="modal-btn" style={{ width: "100%", height: 38, margin: "8px 0 0", fontSize: 13, fontWeight: 800, background: pushOn ? "#e8f6ef" : undefined, color: pushOn ? "#0f6e56" : undefined }} disabled={pushBusy} onClick={async () => {
+                  setPushBusy(true);
+                  try {
+                    await enablePushNotifications(mySelection?.teamKey || "ks", mySelection?.name || "");
+                    setPushOn(true);
+                    alert("🔔 폰 알림을 켰어요.\n충당 교번이 지정되면 앱을 안 열어도 알림이 와요.");
+                  } catch (err) { alert(err && err.message ? err.message : String(err)); }
+                  finally { setPushBusy(false); }
+                }}>{pushBusy ? "알림 등록 중..." : pushOn ? "🔔 폰 알림 켜짐 (다시 등록하려면 누르세요)" : "🔔 폰 알림 받기"}</button>
               </>
             )}
 
@@ -3202,6 +3213,42 @@ async function loadOfficialFills(teamKey, myName) {
   return { enabled: true, published, days: Object.keys(map).length, docs: docs.filter(Boolean).length, errors };
 }
 // 그날 운용 충당표에 들어 있는 사람 이름들 (전체·DIA순서에서 다른 사람 칸도 바꾸기 위해)
+// ── 🆕 폰 푸시 알림 (충당 교번이 지정되면 앱을 안 열어도 알림) ──
+// 같은 폴더의 firebase-messaging-sw.js가 알림을 받아요. 토큰은 휴가앱 Firebase의 push_tokens에 저장돼요.
+const PUSH_FIREBASE_CONFIG = { apiKey: "AIzaSyBrBlZXbA-Tt68cnXk2XKQYms7wI3owCVI", projectId: "vacation-31f9f", messagingSenderId: "1015564758748", appId: "1:1015564758748:web:11561d3fcf11f564308e19" };
+const PUSH_VAPID_KEY = "BNtUDASZjVyUTdUAcXoAtVByrQNRlKwxeVxbB0o52wS5jR04vydXo_piJBMSqKnCIwM-tzfxtQGILSS8JI_DC8s";
+const LS_PUSH_ON = "gyobeon_push_on";
+function loadScriptOnce_(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) return resolve();
+    const el = document.createElement("script");
+    el.src = src; el.onload = () => resolve(); el.onerror = () => reject(new Error("알림 기능을 불러오지 못했어요 (인터넷 확인)"));
+    document.head.appendChild(el);
+  });
+}
+function pushTokenDocId_(token) {
+  let h = 0; for (let i = 0; i < token.length; i++) { h = (h * 31 + token.charCodeAt(i)) | 0; }
+  return "t" + (h >>> 0).toString(36) + "_" + token.slice(-16).replace(/[^A-Za-z0-9_-]/g, "_");
+}
+async function enablePushNotifications(teamKey, myName) {
+  if (!("Notification" in window) || !("serviceWorker" in navigator)) throw new Error("이 브라우저는 알림을 지원하지 않아요.\n(아이폰은 교번앱을 홈 화면에 추가해서 연 경우에만 돼요)");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("알림 권한이 허용되지 않았어요.\n폰 설정 → 앱(크롬) → 알림에서 허용해 주세요.");
+  await loadScriptOnce_("https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js");
+  await loadScriptOnce_("https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging-compat.js");
+  const fb = window.firebase;
+  if (!fb.apps.length) fb.initializeApp(PUSH_FIREBASE_CONFIG);
+  const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js");
+  await navigator.serviceWorker.ready;
+  const token = await fb.messaging().getToken({ vapidKey: PUSH_VAPID_KEY, serviceWorkerRegistration: reg });
+  if (!token) throw new Error("알림 토큰을 받지 못했어요. 잠시 후 다시 시도해 주세요.");
+  const url = `https://firestore.googleapis.com/v1/projects/${PUSH_FIREBASE_CONFIG.projectId}/databases/(default)/documents/push_tokens/${pushTokenDocId_(token)}?key=${PUSH_FIREBASE_CONFIG.apiKey}`;
+  const res = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: { name: { stringValue: String(myName || "").trim() }, team: { stringValue: teamKey || "ks" }, token: { stringValue: token }, updatedAt: { timestampValue: new Date().toISOString() } } }) });
+  if (!res.ok) throw new Error("알림 등록 저장 실패 (" + res.status + ")");
+  try { localStorage.setItem(LS_PUSH_ON, "1"); } catch (_) {}
+  return true;
+}
+
 function getOfficialFillNames(teamKey, dateStr) {
   if (!OFFICIAL_FILL_PROJECT[teamKey]) return [];
   return Object.keys(OFFICIAL_FILL_[dateStr] || {});
