@@ -770,7 +770,7 @@ function App() {
           return hit ? { date: d, fill: hit.fill, label: hit.label } : null;
         }).filter(Boolean);
         const sig = mine.map((m) => `${m.date}:${m.fill}`).join("|");
-        const seenKey = "gyobeon_official_fill_seen_" + teamKey;
+        const seenKey = "gyobeon_official_fill_seen2_" + teamKey; // 2: "다시 보지 않기" 도입 때 예전 확인 기록은 초기화
         let seen = "";
         try { seen = localStorage.getItem(seenKey) || ""; } catch (_) {}
         // "다시 보지 않기"를 체크하기 전까지는 앱을 열 때마다 보여줘요. 내용이 바뀌면 다시 보여줘요
@@ -782,7 +782,7 @@ function App() {
     const onVis = () => { if (document.visibilityState === "visible") run(); };
     document.addEventListener("visibilitychange", onVis);
     return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
-  }, [mySelection?.teamKey, mySelection?.name, officialFillReload]);
+    }, [mySelection?.teamKey, mySelection?.name, officialFillReload]);
   const [editMode, setEditMode] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingCell, setEditingCell] = useState(null);
