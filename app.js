@@ -716,7 +716,8 @@ function App() {
   const [officialFillOff, setOfficialFillOffState] = useState(() => isOfficialFillOff());
   const [officialFillStatus, setOfficialFillStatus] = useState("");
   const [pushOn, setPushOn] = useState(() => { try { return localStorage.getItem(LS_PUSH_ON) === "1" && typeof Notification !== "undefined" && Notification.permission === "granted"; } catch { return false; } });
-  const [pushBusy, setPushBusy] = useState(false); // 설정에 보여줄 불러오기 결과 (문제 찾기용) // 🆕 "충당 교번이 지정됐어요" 팝업 내용
+  const [pushBusy, setPushBusy] = useState(false);
+// 설정에 보여줄 불러오기 결과 (문제 찾기용) // 🆕 "충당 교번이 지정됐어요" 팝업 내용
   const [frameChanged, setFrameChanged] = useState(false); // 새 기본자료에서 내 소속 교번틀이 바뀜 → 내 교번 다시 확인
   const [lastSeenPublishedAt, setLastSeenPublishedAt] = useState(localStorage.getItem(LS_LAST_SEEN_PUBLISHED_AT) || "");
   const [holidayVersion, setHolidayVersion] = useState(0);
@@ -740,6 +741,14 @@ function App() {
   const [remoteBaseDate, setRemoteBaseDate] = useState(cachedShared?.baseDate || "");
   const [savingSharedConfig, setSavingSharedConfig] = useState(false);
   const [overrides, setOverrides] = useState({});
+  // 🆕 알림을 켜둔 폰이면 앱을 열 때마다 조용히 다시 등록해요 (폰 알림 주소가 바뀌어도 자동으로 맞춰져요)
+  useEffect(() => {
+    if (!pushOn) return;
+    const name = String(mySelection?.name || "").trim();
+    if (!name || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const t = setTimeout(() => { enablePushNotifications(mySelection?.teamKey || "ks", name).catch((err) => console.warn("알림 자동 재등록 실패:", err)); }, 3000);
+    return () => clearTimeout(t);
+  }, [pushOn, mySelection?.teamKey, mySelection?.name]);
   // 🆕 운용 충당표 읽기 - 앱을 열 때와 다시 앱으로 돌아올 때. 내 이름으로 새로 지정된 게 있으면 팝업으로 알려줘요
   useEffect(() => {
     const teamKey = mySelection?.teamKey;
@@ -1723,7 +1732,7 @@ function App() {
       const isMineCell = (item?.teamKey || viewTeam) === (mySelection?.teamKey || selectedTeam) && samePersonName(item?.name, mySelection?.name);
       const canFill = isMineCell && isFillableCode(item?.teamKey || viewTeam, browseDate, baseCode);
       openEditDialog({ ...item, code: baseCode, fillDate: canFill ? browseDate : null, fillCurrent: item?.substitutedFrom ? item.code : "" });
-      } else {
+    } else {
       const currentTeamKey = item.teamKey || viewTeam;
       const team = effectiveData[currentTeamKey];
       const nameTxt = String(item.name || "").trim();
