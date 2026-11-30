@@ -711,6 +711,7 @@ function App() {
   const [sharedZipFailed, setSharedZipFailed] = useState(false);
   const [officialFillVer, setOfficialFillVer] = useState(0); // 🆕 운용 충당표를 새로 읽으면 화면 다시 그리기
   const [officialFillNotice, setOfficialFillNotice] = useState(null);
+  const [officialFillNoMore, setOfficialFillNoMore] = useState(false); // 팝업 "다시 보지 않기" 체크
   const [officialFillReload, setOfficialFillReload] = useState(0); // 설정에서 다시 불러오기·끄기/켜기
   const [officialFillOff, setOfficialFillOffState] = useState(() => isOfficialFillOff());
   const [officialFillStatus, setOfficialFillStatus] = useState("");
@@ -763,7 +764,8 @@ function App() {
         const seenKey = "gyobeon_official_fill_seen_" + teamKey;
         let seen = "";
         try { seen = localStorage.getItem(seenKey) || ""; } catch (_) {}
-        if (sig && sig !== seen) setOfficialFillNotice({ list: mine, sig, seenKey });
+        // "다시 보지 않기"를 체크하기 전까지는 앱을 열 때마다 보여줘요. 내용이 바뀌면 다시 보여줘요
+        if (sig && sig !== seen) { setOfficialFillNoMore(false); setOfficialFillNotice({ list: mine, sig, seenKey }); }
         if (!sig) { try { localStorage.setItem(seenKey, ""); } catch (_) {} }
       }).catch((err) => { console.warn("운용 충당표 불러오기 실패:", err); if (alive) setOfficialFillStatus("❌ 불러오기 실패: " + (err && err.message ? err.message : err)); });
     };
@@ -1721,7 +1723,7 @@ function App() {
       const isMineCell = (item?.teamKey || viewTeam) === (mySelection?.teamKey || selectedTeam) && samePersonName(item?.name, mySelection?.name);
       const canFill = isMineCell && isFillableCode(item?.teamKey || viewTeam, browseDate, baseCode);
       openEditDialog({ ...item, code: baseCode, fillDate: canFill ? browseDate : null, fillCurrent: item?.substitutedFrom ? item.code : "" });
-    } else {
+      } else {
       const currentTeamKey = item.teamKey || viewTeam;
       const team = effectiveData[currentTeamKey];
       const nameTxt = String(item.name || "").trim();
@@ -2563,7 +2565,7 @@ function App() {
                             </tr>
                           </thead>
                           <tbody>
-                              <tr>
+                            <tr>
                               <td className="group-name-cell sticky-col" style={{ minWidth: "48px", width: "48px" }}>
                                 <div className="group-name-cell-inner"><div className="name-txt" style={{ fontWeight: "800", fontSize: "13px" }}>{displayA}</div></div>
                               </td>
@@ -3036,7 +3038,7 @@ function App() {
       )}
 
       {officialFillNotice && (
-        <div className="modal-backdrop" onClick={() => { try { localStorage.setItem(officialFillNotice.seenKey, officialFillNotice.sig); } catch (_) {} setOfficialFillNotice(null); }}>
+        <div className="modal-backdrop" onClick={() => { if (officialFillNoMore) { try { localStorage.setItem(officialFillNotice.seenKey, officialFillNotice.sig); } catch (_) {} } setOfficialFillNotice(null); }}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-title">📢 충당 교번이 지정됐어요</div>
             <div className="help-text" style={{ marginTop: 8 }}>운용에서 지정한 충당 교번이에요. 그날은 이 교번 기준으로 보여요.</div>
@@ -3053,8 +3055,12 @@ function App() {
                 );
               })}
             </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, fontSize: 14, fontWeight: 700, cursor: "pointer" }}>
+              <input type="checkbox" checked={officialFillNoMore} onChange={(e) => setOfficialFillNoMore(e.target.checked)} style={{ width: 18, height: 18 }} />
+              다시 보지 않기 <span style={{ fontSize: 12, fontWeight: 400, color: "#6b7280" }}>(충당이 새로 바뀌면 다시 알려줘요)</span>
+            </label>
             <div className="modal-actions">
-              <button className="modal-btn primary" onClick={() => { try { localStorage.setItem(officialFillNotice.seenKey, officialFillNotice.sig); } catch (_) {} setOfficialFillNotice(null); }}>확인</button>
+              <button className="modal-btn primary" onClick={() => { if (officialFillNoMore) { try { localStorage.setItem(officialFillNotice.seenKey, officialFillNotice.sig); } catch (_) {} } setOfficialFillNotice(null); }}>확인</button>
             </div>
           </div>
         </div>
