@@ -709,6 +709,10 @@ function App() {
   const sharedZipBusyRef = useRef(false);
   const [localRestoreDone, setLocalRestoreDone] = useState(false); // 폰에 저장된 자료 불러오기가 끝났는지
   const [sharedZipFailed, setSharedZipFailed] = useState(false);
+  const [officialFillVer, setOfficialFillVer] = useState(0); // 🆕 운용 충당표를 새로 읽으면 화면 다시 그리기
+  const [officialFillNotice, setOfficialFillNotice] = useState(null);
+  const [officialFillReload, setOfficialFillReload] = useState(0); // 설정에서 다시 불러오기·끄기/켜기
+  const [officialFillOff, setOfficialFillOffState] = useState(() => isOfficialFillOff()); // 🆕 "충당 교번이 지정됐어요" 팝업 내용
   const [frameChanged, setFrameChanged] = useState(false); // 새 기본자료에서 내 소속 교번틀이 바뀜 → 내 교번 다시 확인
   const [lastSeenPublishedAt, setLastSeenPublishedAt] = useState(localStorage.getItem(LS_LAST_SEEN_PUBLISHED_AT) || "");
   const [holidayVersion, setHolidayVersion] = useState(0);
@@ -732,6 +736,35 @@ function App() {
   const [remoteBaseDate, setRemoteBaseDate] = useState(cachedShared?.baseDate || "");
   const [savingSharedConfig, setSavingSharedConfig] = useState(false);
   const [overrides, setOverrides] = useState({});
+  // 🆕 운용 충당표 읽기 - 앱을 열 때와 다시 앱으로 돌아올 때. 내 이름으로 새로 지정된 게 있으면 팝업으로 알려줘요
+  useEffect(() => {
+    const teamKey = mySelection?.teamKey;
+    const myName = String(mySelection?.name || "").trim();
+    if (!teamKey || !myName || !OFFICIAL_FILL_PROJECT[teamKey]) return;
+    let alive = true;
+    const run = () => {
+      loadOfficialFills(teamKey, myName).then((res) => {
+        if (!alive) return;
+        setOfficialFillVer((v) => v + 1);
+        if (!res.enabled) return;
+        const today = getKoreaToday();
+        const mine = Object.keys(OFFICIAL_FILL_).filter((d) => d >= today).sort().map((d) => {
+          const hit = getOfficialFill(teamKey, myName, d);
+          return hit ? { date: d, fill: hit.fill, label: hit.label } : null;
+        }).filter(Boolean);
+        const sig = mine.map((m) => `${m.date}:${m.fill}`).join("|");
+        const seenKey = "gyobeon_official_fill_seen_" + teamKey;
+        let seen = "";
+        try { seen = localStorage.getItem(seenKey) || ""; } catch (_) {}
+        if (sig && sig !== seen) setOfficialFillNotice({ list: mine, sig, seenKey });
+        if (!sig) { try { localStorage.setItem(seenKey, ""); } catch (_) {} }
+      }).catch((err) => console.warn("운용 충당표 불러오기 실패:", err));
+    };
+    run();
+    const onVis = () => { if (document.visibilityState === "visible") run(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
+  }, [mySelection?.teamKey, mySelection?.name, officialFillReload]);
   const [editMode, setEditMode] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingCell, setEditingCell] = useState(null);
@@ -1208,7 +1241,7 @@ function App() {
     const fill = applyStandbyFill(overrides, myTeamKey2, String(mySelection?.name || "").trim(), homeDate, base.code);
     if (!fill.from) return base;
     return { ...base, code: fill.code, substitutedFrom: fill.from, time: team2 ? pickWorktime(team2, fill.code, homeDate) : base.time };
-  }, [effectiveData, remoteRoster, homeDate, selectedTeam, mySelection, holidayVersion, wordtimeVersion, overrides, confirmedSwaps]);
+  }, [effectiveData, remoteRoster, homeDate, selectedTeam, mySelection, holidayVersion, wordtimeVersion, overrides, confirmedSwaps, officialFillVer]);
 
   const homePathImage = useMemo(() => {
     if (!effectiveData || !myInfo?.code) return null;
@@ -1270,7 +1303,7 @@ function App() {
     // 확정한 교번변경 - 그날 바꾼 두 사람의 이름을 서로 바꿔 넣어요
     grid = applySwapsToGrid(grid, viewTeam, browseDate, overrides);
 
-    // 내 칸만 - 대기·휴무인 날 충당 교번을 지정해 뒀으면 그날 충당 교번으로 보여줘요 (다른 사람 칸은 그대로)
+    // 내 칸 - 대기·휴무인 날 충당 교번을 지정해 뒀으면 그날 충당 교번으로 보여줘요
     const myNameForFill = String(mySelection?.name || "").trim();
     if (myNameForFill && viewTeam === (mySelection?.teamKey || selectedTeam)) {
       grid = grid.map((cell) => {
@@ -1279,9 +1312,19 @@ function App() {
         return fill.from ? { ...cell, code: fill.code, substitutedFrom: fill.from } : cell;
       });
     }
+    // 🆕 운용 충당표에 있는 다른 사람 칸도 그날 충당 교번으로 바꿔 보여줘요
+    const officialNames = getOfficialFillNames(viewTeam, browseDate);
+    if (officialNames.length) {
+      grid = grid.map((cell) => {
+        if (!cell || !cell.name || cell.substitutedFrom || samePersonName(cell.name, myNameForFill)) return cell;
+        const off = getOfficialFill(viewTeam, cell.name, browseDate);
+        if (!off || !off.fill || normalizeCodeKey(off.fill) === normalizeCodeKey(cell.code)) return cell;
+        return { ...cell, code: off.fill, substitutedFrom: cell.code };
+      });
+    }
 
     return grid.map(item => ({ ...item, teamKey: viewTeam })); 
-  }, [currentViewTeam, viewTeam, remoteRoster, overrides, browseDate, mySelection, myInfo, selectedTeam, confirmedSwaps]);
+  }, [currentViewTeam, viewTeam, remoteRoster, overrides, browseDate, mySelection, myInfo, selectedTeam, confirmedSwaps, officialFillVer]);
 
   const filteredGrid = useMemo(() => {
     if (!effectiveData) return [];
@@ -1425,32 +1468,43 @@ function App() {
     grid = applySwapsToGrid(grid, viewTeam, browseDate, overrides);
     const diaOrder = findDiaOrder(team);
     let rows = diaOrder.map((code) => { const found = grid.find((item) => normalizeCodeKey(item.code) === normalizeCodeKey(code)); return { code, idx: found?.idx ?? -1, name: found?.name || "-", displayName: found?.displayName || found?.name || "-", teamKey: viewTeam, swappedFrom: found?.swappedFrom }; });
-    // 내가 대기·휴무인 날 충당 교번을 지정해 뒀으면:
-    // - 충당 교번 줄(예: 24d)에는 그날 내가 들어가요 (원래 주인은 그날 안 보여요)
-    // - 원래 내 줄(예: 대1)에는 "→ 24d 충당"만 표시해요 (이름이 두 번 나오지 않게)
+    // 충당 교번이 지정된 사람(내가 넣은 충당 + 🆕 운용 충당표에 있는 모든 사람):
+    // - 충당 교번 줄(예: 24d)에는 그날 충당자가 들어가요 (원래 주인은 그날 안 보여요)
+    // - 원래 그 사람 줄(예: 대1)에는 "→ 24d 충당"만 표시해요 (이름이 두 번 나오지 않게)
+    // 여러 사람이 서로 꼬리를 물고 옮겨도(15d 사람 → 26~, S1 → 15d) 안 겹치게 한 번에 계산해요
     const myNameForFill = String(mySelection?.name || "").trim();
-    if (myNameForFill && viewTeam === (mySelection?.teamKey || selectedTeam)) {
-      const myIdx = rows.findIndex((r) => samePersonName(r.name, myNameForFill));
-      if (myIdx !== -1) {
-        const myRow = rows[myIdx];
-        const fill = applyStandbyFill(overrides, viewTeam, myNameForFill, browseDate, myRow.code);
-        if (fill.from) {
-          const targetIdx = rows.findIndex((r) => normalizeCodeKey(r.code) === normalizeCodeKey(fill.code));
-          if (targetIdx !== -1 && targetIdx !== myIdx) {
-            rows = rows.map((r, i) => {
-              if (i === targetIdx) return { ...r, name: myRow.name, displayName: myRow.displayName, idx: myRow.idx, substitutedFrom: fill.from };
-              if (i === myIdx) return { ...r, name: "", displayName: "", movedTo: fill.code };
-              return r;
-            });
-          } else {
-            // 충당 교번이 DIA순서에 없으면(오타 등) 내 줄에서 교번만 바꿔 보여줘요
-            rows = rows.map((r, i) => i === myIdx ? { ...r, code: fill.code, substitutedFrom: fill.from } : r);
-          }
-        }
+    if (viewTeam === (mySelection?.teamKey || selectedTeam) || getOfficialFillNames(viewTeam, browseDate).length) {
+      const names = [];
+      if (myNameForFill && viewTeam === (mySelection?.teamKey || selectedTeam)) names.push(myNameForFill);
+      getOfficialFillNames(viewTeam, browseDate).forEach((n) => { if (!names.some((x) => samePersonName(x, n))) names.push(n); });
+      const moves = [];
+      names.forEach((name) => {
+        const idx = rows.findIndex((r) => samePersonName(r.name, name));
+        if (idx === -1) return;
+        const row = rows[idx];
+        const fill = samePersonName(name, myNameForFill) ? applyStandbyFill(overrides, viewTeam, name, browseDate, row.code) : (() => {
+          const off = getOfficialFill(viewTeam, name, browseDate);
+          return off && off.fill && normalizeCodeKey(off.fill) !== normalizeCodeKey(row.code) ? { code: off.fill, from: row.code } : { from: null };
+        })();
+        if (!fill.from) return;
+        const t = rows.findIndex((r) => normalizeCodeKey(r.code) === normalizeCodeKey(fill.code));
+        moves.push({ idx, t, row, fill });
+      });
+      if (moves.length) {
+        const targets = new Set(moves.filter((m) => m.t !== -1 && m.t !== m.idx).map((m) => m.t));
+        const next = rows.slice();
+        moves.forEach((m) => {
+          if (m.t !== -1 && m.t !== m.idx) { if (!targets.has(m.idx)) next[m.idx] = { ...rows[m.idx], name: "", displayName: "", movedTo: m.fill.code }; }
+          else next[m.idx] = { ...rows[m.idx], code: m.fill.code, substitutedFrom: m.fill.from };
+        });
+        moves.forEach((m) => {
+          if (m.t !== -1 && m.t !== m.idx) next[m.t] = { ...rows[m.t], name: m.row.name, displayName: m.row.displayName, idx: m.row.idx, substitutedFrom: m.fill.from, movedTo: undefined };
+        });
+        rows = next;
       }
     }
     return rows;
-  }, [currentViewTeam, browseDate, overrides, remoteRoster, viewTeam, mySelection, selectedTeam, confirmedSwaps]);
+  }, [currentViewTeam, browseDate, overrides, remoteRoster, viewTeam, mySelection, selectedTeam, confirmedSwaps, officialFillVer]);
 
   function findDiaOrder(team) { return team?.diaOrder?.length ? team.diaOrder : getGyobunOrder(team); }
 
@@ -1643,7 +1697,7 @@ function App() {
     const today = getKoreaToday();
     // "기준 날짜"를 오늘로 미리 채우는 거니까, "오늘 교번"도 원래 저장된 기준교번(예전 값)이 아니라
     // 오늘 날짜 기준으로 실제 계산한 교번으로 미리 채워둬요 - 두 값이 서로 안 맞는 조합으로
-    // 보이지 않게(예: 기준날짜는 오늘인데 교번은 반년 전 값인 것처럼 보이는 것 방지).
+  // 보이지 않게(예: 기준날짜는 오늘인데 교번은 반년 전 값인 것처럼 보이는 것 방지).
     const team = effectiveData?.[nextTeam];
     const todayCode = team ? getMyCodeForDate(team, today, mySelection) : "";
     setDraftCode(todayCode || String(mySelection?.code || "").trim());
@@ -2250,7 +2304,7 @@ function App() {
                           }} onContextMenu={(e) => { e.preventDefault(); openMonthShiftEdit(date, item); }}>
                             <div className={`month-cell-inner ${toneClass}`}>
                               <div className={`month-day ${toneClass}`}>{parseLocalDate(date).getDate()}</div>
-                              <div className={`month-code-line ${toneClass}`} style={{ cursor: "pointer", borderBottom: "1px dashed #ccc", fontWeight: "900" }} onClick={(e) => { e.stopPropagation(); openMonthShiftEdit(date, item); }}>{item?.swappedFrom ? "🔁" : ""}{showCode(targetTeamKey, date, item?.code) || "-"}</div>
+                              <div className={`month-code-line ${toneClass}`} style={{ cursor: "pointer", borderBottom: "1px dashed #ccc", fontWeight: "900" }} onClick={(e) => { e.stopPropagation(); openMonthShiftEdit(date, item); }}>{item?.officialFill ? "📢" : item?.swappedFrom ? "🔁" : ""}{showCode(targetTeamKey, date, item?.code) || "-"}</div>
                               <div className="month-time-wrap">
                                 <div className={`month-time-line ${toneClass}`}>{startTime || "-"}</div>
                                 <div className={`month-time-line ${toneClass}`}>{endTime || ""}</div>
@@ -2431,16 +2485,16 @@ function App() {
                   const team = effectiveData?.[swapTeam];
                   const displayA = swapCandidatesA.find((p) => p.name === swapNameA)?.displayName || swapNameA;
                   const displayB = swapCandidatesB.find((p) => p.name === swapNameB)?.displayName || swapNameB;
-                  const codesA = swapDateRange.map((date) => getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameA, date, overrides, mySelection, { noSwap: true })?.code || "-");
-                  const codesB = swapDateRange.map((date) => getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameB, date, overrides, mySelection, { noSwap: true })?.code || "-");
+                  const codesA = swapDateRange.map((date) => getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameA, date, overrides, mySelection, { noSwap: true, noOfficial: true })?.code || "-");
+                  const codesB = swapDateRange.map((date) => getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameB, date, overrides, mySelection, { noSwap: true, noOfficial: true })?.code || "-");
                   // 교환 기간 바로 전날/다음날 - 실제로는 교환 대상이 아니라 각자 원래 근무 그대로예요.
                   // 교환한 날짜 앞뒤로 무리 없이 이어지는지, 특히 휴양시간이 충분한지 참고하려고 같이 보여줘요.
                   const dayBefore = addDays(swapDateRange[0], -1);
                   const dayAfter = addDays(swapDateRange[swapDateRange.length - 1], 1);
-                  const codeBeforeA = getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameA, dayBefore, overrides, mySelection, { noSwap: true })?.code || "-";
-                  const codeBeforeB = getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameB, dayBefore, overrides, mySelection, { noSwap: true })?.code || "-";
-                  const codeAfterA = getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameA, dayAfter, overrides, mySelection, { noSwap: true })?.code || "-";
-                  const codeAfterB = getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameB, dayAfter, overrides, mySelection, { noSwap: true })?.code || "-";
+                  const codeBeforeA = getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameA, dayBefore, overrides, mySelection, { noSwap: true, noOfficial: true })?.code || "-";
+                  const codeBeforeB = getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameB, dayBefore, overrides, mySelection, { noSwap: true, noOfficial: true })?.code || "-";
+                  const codeAfterA = getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameA, dayAfter, overrides, mySelection, { noSwap: true, noOfficial: true })?.code || "-";
+                  const codeAfterB = getPersonGyobunForDate(effectiveData, remoteRoster, swapTeam, swapNameB, dayAfter, overrides, mySelection, { noSwap: true, noOfficial: true })?.code || "-";
 
                   // 전날~다음날까지 전체 날짜 목록과, 사람별/변경전후별 전체 교번 목록을 만들어서
                   // 연속된 두 날짜 사이 휴양시간이 12시간 미만인 지점을 찾아요.
@@ -2614,6 +2668,24 @@ function App() {
                 {sharedZipBusy || "🔄 다시 받기"}
               </button>
             </div>
+
+            {OFFICIAL_FILL_PROJECT[mySelection?.teamKey] && OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, mySelection?.name)) && (
+              <>
+                <label className="label" style={{ marginTop: 14 }}>운용 충당 반영 (시험 중 · 나만 보여요)</label>
+                <div className="help-text" style={{ margin: "0 0 6px" }}>휴가앱 충당 현황에서 저장한 충당 교번을 이 폰에 반영해요. 끄면 바로 원래 교번으로 돌아가요.</div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button className="modal-btn" style={{ flex: 1, height: 38, margin: 0, fontSize: 13, background: officialFillOff ? undefined : "#e8f6ef", color: officialFillOff ? undefined : "#0f6e56", fontWeight: 800 }} onClick={() => {
+                    const next = !officialFillOff;
+                    try { if (next) localStorage.setItem(LS_OFFICIAL_FILL_OFF, "1"); else localStorage.removeItem(LS_OFFICIAL_FILL_OFF); } catch (_) {}
+                    if (next) OFFICIAL_FILL_ = {};
+                    setOfficialFillOffState(next);
+                    setOfficialFillVer((v) => v + 1);
+                    setOfficialFillReload((v) => v + 1);
+                  }}>{officialFillOff ? "☑️ 꺼짐 (원래 교번)" : "✅ 켜짐 (충당 반영)"}</button>
+                  <button className="modal-btn" style={{ width: "auto", height: 38, padding: "0 12px", margin: 0, fontSize: 13 }} disabled={officialFillOff} onClick={() => setOfficialFillReload((v) => v + 1)}>🔄 다시 불러오기</button>
+                </div>
+              </>
+            )}
 
             {!allowProfileEdit ? (
               <>
@@ -2945,6 +3017,31 @@ function App() {
         </div>
       )}
 
+      {officialFillNotice && (
+        <div className="modal-backdrop" onClick={() => { try { localStorage.setItem(officialFillNotice.seenKey, officialFillNotice.sig); } catch (_) {} setOfficialFillNotice(null); }}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-title">📢 충당 교번이 지정됐어요</div>
+            <div className="help-text" style={{ marginTop: 8 }}>운용에서 지정한 충당 교번이에요. 그날은 이 교번 기준으로 보여요.</div>
+            <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+              {officialFillNotice.list.map((m) => {
+                const dd = new Date(m.date + "T00:00:00");
+                const wd = ["일", "월", "화", "수", "목", "금", "토"][dd.getDay()];
+                return (
+                  <div key={m.date} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 10, background: "#f4f6fa", fontSize: 15, fontWeight: 800 }}>
+                    <span style={{ minWidth: 92 }}>{dd.getMonth() + 1}/{dd.getDate()} ({wd})</span>
+                    <span style={{ color: "#6b7280", fontSize: 13 }}>{m.label}</span>
+                    <span style={{ marginLeft: "auto", color: "#c62828", fontSize: 17 }}>→ {m.fill}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="modal-actions">
+              <button className="modal-btn primary" onClick={() => { try { localStorage.setItem(officialFillNotice.seenKey, officialFillNotice.sig); } catch (_) {} setOfficialFillNotice(null); }}>확인</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {frameChanged && !allowProfileEdit && (
         <div className="modal-backdrop">
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -3039,8 +3136,82 @@ function isFillableCode(teamKey, dateStr, code) {
 
 // 대기(대1·대2…)나 휴무(휴1·휴2…, 휴충당), 토요일·휴일 s교번인 날, 월교번에서 그날 충당된 교번을 지정해 뒀으면 그 교번으로 바꿔서 보여줘요.
 // 교번틀은 그대로라 그날 하루만 바뀌어요. 반환: { code, from } (from = 원래 대기·휴무 교번, 안 바뀌면 null)
+// ── 🆕 운용 충당표 (휴가앱 "충당 현황"에서 운용이 지정한 것) ──
+// 휴가앱 Firebase(경산)의 fill_assignments/{경산}_{YYYY-MM} 문서를 읽기만 해요. 운용 지정값이 내가 넣은 충당보다 우선이에요.
+// 운용 협의 전에는 OFFICIAL_FILL_PREVIEW_NAMES(권재림)만 반영되고, 휴가앱 관리자 메뉴에서 "전체 공개"를 켜면 모두 반영돼요.
+const OFFICIAL_FILL_PROJECT = { ks: { projectId: "vacation-31f9f", branch: "경산" } };
+const OFFICIAL_FILL_PREVIEW_NAMES = ["권재림"];
+let OFFICIAL_FILL_ = {}; // { "2026-12-03": { "홍길동": "16d" } }
+const OFFICIAL_FILL_SKIP = ["", "대기", "대기휴무", "又"];
+function fsValue_(v) {
+  if (!v || typeof v !== "object") return v;
+  if ("stringValue" in v) return v.stringValue;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return v.doubleValue;
+  if ("nullValue" in v) return null;
+  if ("timestampValue" in v) return v.timestampValue;
+  if ("arrayValue" in v) return (v.arrayValue.values || []).map(fsValue_);
+  if ("mapValue" in v) { const out = {}; Object.entries(v.mapValue.fields || {}).forEach(([k, x]) => { out[k] = fsValue_(x); }); return out; }
+  return null;
+}
+async function fetchFsDoc_(projectId, path) {
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const res = await fetch(url, { cache: "no-store" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("충당표 읽기 실패 (" + res.status + ")");
+  const json = await res.json();
+  return fsValue_({ mapValue: { fields: json.fields || {} } });
+}
+// 이번 달·다음 달 충당표를 읽어서 OFFICIAL_FILL_에 채워요. 반영 대상이 아니면 비워요.
+const LS_OFFICIAL_FILL_OFF = "gyobeon_official_fill_off"; // 설정에서 "운용 충당 반영 끄기"(되돌리기) - 이 폰만
+function isOfficialFillOff() { try { return localStorage.getItem(LS_OFFICIAL_FILL_OFF) === "1"; } catch { return false; } }
+async function loadOfficialFills(teamKey, myName) {
+  const cfg = OFFICIAL_FILL_PROJECT[teamKey];
+  if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; return { enabled: false }; }
+  const conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch(() => null);
+  const published = !!(conf && conf.published);
+  const preview = OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, myName));
+  if (!published && !preview) { OFFICIAL_FILL_ = {}; return { enabled: false }; }
+  const today = getKoreaToday();
+  const d = new Date(today + "T00:00:00");
+  const months = [-1, 0, 1].map((k) => { const x = new Date(d.getFullYear(), d.getMonth() + k, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; });
+  const docs = await Promise.all(months.map((ym) => fetchFsDoc_(cfg.projectId, `fill_assignments/${cfg.branch}_${ym}`).catch(() => null)));
+  const map = {};
+  docs.forEach((doc) => {
+    Object.entries((doc && doc.days) || {}).forEach(([date, day]) => {
+      const rows = (day && day.rows) || {};
+      Object.values(rows).forEach((r) => {
+        const fill = String((r && r.fill) || "").trim();
+        const name = String((r && r.name) || "").trim();
+        if (!name || OFFICIAL_FILL_SKIP.includes(fill)) return;
+        if (!map[date]) map[date] = {};
+        map[date][name] = { fill, label: String(r.label || r.code || "").trim() };
+      });
+    });
+  });
+  OFFICIAL_FILL_ = map;
+  return { enabled: true, published };
+}
+// 그날 운용 충당표에 들어 있는 사람 이름들 (전체·DIA순서에서 다른 사람 칸도 바꾸기 위해)
+function getOfficialFillNames(teamKey, dateStr) {
+  if (!OFFICIAL_FILL_PROJECT[teamKey]) return [];
+  return Object.keys(OFFICIAL_FILL_[dateStr] || {});
+}
+function getOfficialFill(teamKey, name, dateStr) {
+  if (!OFFICIAL_FILL_PROJECT[teamKey]) return null;
+  const day = OFFICIAL_FILL_[dateStr];
+  if (!day) return null;
+  const n = String(name || "").trim();
+  const key = Object.keys(day).find((k) => samePersonName(k, n));
+  return key ? day[key] : null;
+}
+
 function applyStandbyFill(overrides, teamKey, name, dateStr, baseCode) {
   const base = String(baseCode || "").trim();
+  // 운용이 지정한 충당이 있으면 그게 우선 (전날 야간을 이어서 하는 비번처럼 일반 교번인 날도 포함)
+  const off = name ? getOfficialFill(teamKey, name, dateStr) : null;
+  if (off && off.fill && off.fill !== base) return { code: off.fill, from: base, official: true };
   if (!isFillableCode(teamKey, dateStr, base) || !name) return { code: baseCode, from: null };
   const override = (overrides || {})[getOverrideKey(teamKey, name)] || {};
   const filled = String((override.monthShifts && override.monthShifts[dateStr]) || "").trim();
@@ -3076,6 +3247,14 @@ function getPersonGyobunForDate(data, remoteRoster, teamKey, name, dateStr, over
   if (!data) return null;
   const team = data[teamKey]; if (!team) return null;
   const override = overrides[getOverrideKey(teamKey, name)] || {};
+  // 🆕 운용 충당표가 우선 - 원래 교번(교번변경 반영)을 구한 뒤 충당 교번으로 바꿔요
+  if (!opts.noOfficial) {
+    const off = getOfficialFill(teamKey, name, dateStr);
+    if (off && off.fill) {
+      const base = getPersonGyobunForDate(data, remoteRoster, teamKey, name, dateStr, {}, mySelection, { ...opts, noOfficial: true });
+      if (base && normalizeCodeKey(base.code) !== normalizeCodeKey(off.fill)) return { ...base, code: off.fill, substitutedFrom: base.code, officialFill: true };
+    }
+  }
   if (override.monthShifts && override.monthShifts[dateStr]) {
     // 특정 날짜만 수동으로 고쳐둔 값이라 "자리" 개념이 없어요 - 일반 별명만 반영해요.
     return { code: override.monthShifts[dateStr], name, displayName: override.alias || name, teamKey: teamKey };
