@@ -3253,8 +3253,16 @@ async function enablePushNotifications(teamKey, myName) {
   await loadScriptOnce_("https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging-compat.js");
   const fb = window.firebase;
   if (!fb.apps.length) fb.initializeApp(PUSH_FIREBASE_CONFIG);
-  const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js");
-  await navigator.serviceWorker.ready;
+  // 알림 전용 서비스워커는 교번앱의 다른 서비스워커(오프라인용 등)와 겹치지 않게 따로 떨어진 범위에 등록해요.
+  // (같은 범위에서 다른 서비스워커가 등록되면 알림 등록이 풀려서 FCM이 UNREGISTERED를 돌려줘요)
+  const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js", { scope: "./firebase-cloud-messaging-push-scope" });
+  await new Promise((resolve) => {
+    if (reg.active) return resolve();
+    const sw = reg.installing || reg.waiting;
+    if (!sw) return resolve();
+    sw.addEventListener("statechange", () => { if (sw.state === "activated") resolve(); });
+    setTimeout(resolve, 8000);
+  });
   const token = await fb.messaging().getToken({ vapidKey: PUSH_VAPID_KEY, serviceWorkerRegistration: reg });
   if (!token) throw new Error("알림 토큰을 받지 못했어요. 잠시 후 다시 시도해 주세요.");
   const url = `https://firestore.googleapis.com/v1/projects/${PUSH_FIREBASE_CONFIG.projectId}/databases/(default)/documents/push_tokens/${pushTokenDocId_(token)}?key=${PUSH_FIREBASE_CONFIG.apiKey}`;
