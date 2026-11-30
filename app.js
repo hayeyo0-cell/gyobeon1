@@ -712,7 +712,8 @@ function App() {
   const [officialFillVer, setOfficialFillVer] = useState(0); // 🆕 운용 충당표를 새로 읽으면 화면 다시 그리기
   const [officialFillNotice, setOfficialFillNotice] = useState(null);
   const [officialFillReload, setOfficialFillReload] = useState(0); // 설정에서 다시 불러오기·끄기/켜기
-  const [officialFillOff, setOfficialFillOffState] = useState(() => isOfficialFillOff()); // 🆕 "충당 교번이 지정됐어요" 팝업 내용
+  const [officialFillOff, setOfficialFillOffState] = useState(() => isOfficialFillOff());
+  const [officialFillStatus, setOfficialFillStatus] = useState(""); // 설정에 보여줄 불러오기 결과 (문제 찾기용) // 🆕 "충당 교번이 지정됐어요" 팝업 내용
   const [frameChanged, setFrameChanged] = useState(false); // 새 기본자료에서 내 소속 교번틀이 바뀜 → 내 교번 다시 확인
   const [lastSeenPublishedAt, setLastSeenPublishedAt] = useState(localStorage.getItem(LS_LAST_SEEN_PUBLISHED_AT) || "");
   const [holidayVersion, setHolidayVersion] = useState(0);
@@ -746,7 +747,11 @@ function App() {
       loadOfficialFills(teamKey, myName).then((res) => {
         if (!alive) return;
         setOfficialFillVer((v) => v + 1);
-        if (!res.enabled) return;
+        const hhmm = new Date().toTimeString().slice(0, 5);
+        const errTxt = res.errors && res.errors.length ? ` · ❌ ${res.errors.join(" / ")}` : "";
+        if (!res.enabled) { setOfficialFillStatus(`${hhmm} · ${isOfficialFillOff() ? "꺼짐" : res.reason || "반영 안 함"}${errTxt}`); return; }
+        const myCount = Object.keys(OFFICIAL_FILL_).filter((d) => getOfficialFill(teamKey, myName, d)).length;
+        setOfficialFillStatus(`${hhmm} · 문서 ${res.docs}개 · ${res.days}일치 충당 · 내 충당 ${myCount}건${errTxt}`);
         const today = getKoreaToday();
         const mine = Object.keys(OFFICIAL_FILL_).filter((d) => d >= today).sort().map((d) => {
           const hit = getOfficialFill(teamKey, myName, d);
@@ -758,8 +763,8 @@ function App() {
         try { seen = localStorage.getItem(seenKey) || ""; } catch (_) {}
         if (sig && sig !== seen) setOfficialFillNotice({ list: mine, sig, seenKey });
         if (!sig) { try { localStorage.setItem(seenKey, ""); } catch (_) {} }
-      }).catch((err) => console.warn("운용 충당표 불러오기 실패:", err));
-    };
+      }).catch((err) => { console.warn("운용 충당표 불러오기 실패:", err); if (alive) setOfficialFillStatus("❌ 불러오기 실패: " + (err && err.message ? err.message : err)); });
+      };
     run();
     const onVis = () => { if (document.visibilityState === "visible") run(); };
     document.addEventListener("visibilitychange", onVis);
@@ -1696,8 +1701,8 @@ function App() {
     setDraftName(String(mySelection?.name || "").trim());
     const today = getKoreaToday();
     // "기준 날짜"를 오늘로 미리 채우는 거니까, "오늘 교번"도 원래 저장된 기준교번(예전 값)이 아니라
-    // 오늘 날짜 기준으로 실제 계산한 교번으로 미리 채워둬요 - 두 값이 서로 안 맞는 조합으로
-  // 보이지 않게(예: 기준날짜는 오늘인데 교번은 반년 전 값인 것처럼 보이는 것 방지).
+  // 오늘 날짜 기준으로 실제 계산한 교번으로 미리 채워둬요 - 두 값이 서로 안 맞는 조합으로
+    // 보이지 않게(예: 기준날짜는 오늘인데 교번은 반년 전 값인 것처럼 보이는 것 방지).
     const team = effectiveData?.[nextTeam];
     const todayCode = team ? getMyCodeForDate(team, today, mySelection) : "";
     setDraftCode(todayCode || String(mySelection?.code || "").trim());
@@ -2519,7 +2524,7 @@ function App() {
                   const codeLabel = (code, violated) => (violated ? `⚠️${code}` : code);
                   const contextTh = (date, label) => (
                     <th key={label} style={{ padding: 0, minWidth: COL_W, width: COL_W, background: "#fff7ed" }}>
-                      <div style={{ padding: "5px 1px", textAlign: "center" }}>
+                     <div style={{ padding: "5px 1px", textAlign: "center" }}>
                         <div style={{ fontSize: "10px", color: "#c2751b", fontWeight: "800" }}>{label}</div>
                         <div style={{ fontSize: "11px", fontWeight: "700", color: "#c2751b" }}>{formatMonthDay(date)}</div>
                       </div>
@@ -2684,6 +2689,7 @@ function App() {
                   }}>{officialFillOff ? "☑️ 꺼짐 (원래 교번)" : "✅ 켜짐 (충당 반영)"}</button>
                   <button className="modal-btn" style={{ width: "auto", height: 38, padding: "0 12px", margin: 0, fontSize: 13 }} disabled={officialFillOff} onClick={() => setOfficialFillReload((v) => v + 1)}>🔄 다시 불러오기</button>
                 </div>
+                <div className="help-text" style={{ margin: "6px 0 0", fontSize: 12 }}>마지막 확인: {officialFillStatus || "아직 안 불러옴"}</div>
               </>
             )}
 
@@ -3169,14 +3175,15 @@ function isOfficialFillOff() { try { return localStorage.getItem(LS_OFFICIAL_FIL
 async function loadOfficialFills(teamKey, myName) {
   const cfg = OFFICIAL_FILL_PROJECT[teamKey];
   if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; return { enabled: false }; }
-  const conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch(() => null);
+  const errors = [];
+  const conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch((e) => { errors.push("설정: " + (e && e.message ? e.message : e)); return null; });
   const published = !!(conf && conf.published);
   const preview = OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, myName));
-  if (!published && !preview) { OFFICIAL_FILL_ = {}; return { enabled: false }; }
+  if (!published && !preview) { OFFICIAL_FILL_ = {}; return { enabled: false, reason: "반영 대상 아님", errors }; }
   const today = getKoreaToday();
   const d = new Date(today + "T00:00:00");
   const months = [-1, 0, 1].map((k) => { const x = new Date(d.getFullYear(), d.getMonth() + k, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; });
-  const docs = await Promise.all(months.map((ym) => fetchFsDoc_(cfg.projectId, `fill_assignments/${cfg.branch}_${ym}`).catch(() => null)));
+  const docs = await Promise.all(months.map((ym) => fetchFsDoc_(cfg.projectId, `fill_assignments/${cfg.branch}_${ym}`).catch((e) => { errors.push(ym + ": " + (e && e.message ? e.message : e)); return null; })));
   const map = {};
   docs.forEach((doc) => {
     Object.entries((doc && doc.days) || {}).forEach(([date, day]) => {
@@ -3191,7 +3198,7 @@ async function loadOfficialFills(teamKey, myName) {
     });
   });
   OFFICIAL_FILL_ = map;
-  return { enabled: true, published };
+  return { enabled: true, published, days: Object.keys(map).length, docs: docs.filter(Boolean).length, errors };
 }
 // 그날 운용 충당표에 들어 있는 사람 이름들 (전체·DIA순서에서 다른 사람 칸도 바꾸기 위해)
 function getOfficialFillNames(teamKey, dateStr) {
