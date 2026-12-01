@@ -1705,7 +1705,7 @@ function App() {
     setHomeDate(today); 
     setBrowseDate(today); 
     setMonthDate(today); 
-    setGroupBaseDate(today);
+    setGroupBaseDate(today); 
     setGroupMonth(getDisplayMonthValue(today)); 
     setSelectedGroupDate("");
     if (effectiveData) { 
@@ -2569,7 +2569,7 @@ function App() {
                       <div style={{ fontWeight: "800", fontSize: "14px", marginBottom: "6px" }}>{title}</div>
                       <div className="group-table-wrap" style={{ overflowX: "auto", overflowY: "hidden" }}>
                         <table className="group-table" style={{ tableLayout: "fixed" }}>
-                          <thead>
+<thead>
                             <tr>
                               <th className="sticky-col" style={{ minWidth: "48px", width: "48px" }}>이름</th>
                               {contextTh(dayBefore, "전날")}
@@ -2706,7 +2706,7 @@ function App() {
                   <button className="modal-btn" style={{ flex: 1, height: 38, margin: 0, fontSize: 13, background: officialFillOff ? undefined : "#e8f6ef", color: officialFillOff ? undefined : "#0f6e56", fontWeight: 800 }} onClick={() => {
                     const next = !officialFillOff;
                     try { if (next) localStorage.setItem(LS_OFFICIAL_FILL_OFF, "1"); else localStorage.removeItem(LS_OFFICIAL_FILL_OFF); } catch (_) {}
-                    if (next) OFFICIAL_FILL_ = {};
+                    if (next) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; }
                     setOfficialFillOffState(next);
                     setOfficialFillVer((v) => v + 1);
                     setOfficialFillReload((v) => v + 1);
@@ -3183,9 +3183,10 @@ function isFillableCode(teamKey, dateStr, code) {
 // ── 🆕 운용 충당표 (휴가앱 "충당 현황"에서 운용이 지정한 것) ──
 // 휴가앱 Firebase(경산)의 fill_assignments/{경산}_{YYYY-MM} 문서를 읽기만 해요. 운용 지정값이 내가 넣은 충당보다 우선이에요.
 // 운용 협의 전에는 OFFICIAL_FILL_PREVIEW_NAMES(권재림)만 반영되고, 휴가앱 관리자 메뉴에서 "전체 공개"를 켜면 모두 반영돼요.
-const OFFICIAL_FILL_PROJECT = { ks: { projectId: "vacation-31f9f", branch: "경산" } };
+const OFFICIAL_FILL_PROJECT = { ks: { projectId: "vacation-31f9f", branch: "경산" }, my: { projectId: "vacation-test-2fe76", branch: "문양" } };
 const OFFICIAL_FILL_PREVIEW_NAMES = ["권재림"];
-let OFFICIAL_FILL_ = {}; // { "2026-12-03": { "홍길동": "16d" } }
+let OFFICIAL_FILL_ = {}; // 내 소속 충당표 { "2026-12-03": { "홍길동": { fill, label } } }
+let OFFICIAL_FILL_BY_TEAM = {}; // 소속별 충당표 { ks: {...}, my: {...} } - 미리보기(권재림)는 다른 소속도 읽어서 전체·DIA에서 볼 수 있어요
 const OFFICIAL_FILL_SKIP = ["", "대기", "대기휴무", "又"];
 function fsValue_(v) {
   if (!v || typeof v !== "object") return v;
@@ -3210,14 +3211,8 @@ async function fetchFsDoc_(projectId, path) {
 // 이번 달·다음 달 충당표를 읽어서 OFFICIAL_FILL_에 채워요. 반영 대상이 아니면 비워요.
 const LS_OFFICIAL_FILL_OFF = "gyobeon_official_fill_off"; // 설정에서 "운용 충당 반영 끄기"(되돌리기) - 이 폰만
 function isOfficialFillOff() { try { return localStorage.getItem(LS_OFFICIAL_FILL_OFF) === "1"; } catch { return false; } }
-async function loadOfficialFills(teamKey, myName) {
-  const cfg = OFFICIAL_FILL_PROJECT[teamKey];
-  if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; return { enabled: false }; }
-  const errors = [];
-  const conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch((e) => { errors.push("설정: " + (e && e.message ? e.message : e)); return null; });
-  const published = !!(conf && conf.published);
-  const preview = OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, myName));
-  if (!published && !preview) { OFFICIAL_FILL_ = {}; return { enabled: false, reason: "반영 대상 아님", errors }; }
+// 한 소속의 전월·이번 달·다음 달 충당표 읽기
+async function loadTeamFills_(cfg, errors) {
   const today = getKoreaToday();
   const d = new Date(today + "T00:00:00");
   const months = [-1, 0, 1].map((k) => { const x = new Date(d.getFullYear(), d.getMonth() + k, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; });
@@ -3235,8 +3230,26 @@ async function loadOfficialFills(teamKey, myName) {
       });
     });
   });
+  return { map, docs: docs.filter(Boolean).length };
+}
+async function loadOfficialFills(teamKey, myName) {
+  const cfg = OFFICIAL_FILL_PROJECT[teamKey];
+  if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; return { enabled: false }; }
+  const errors = [];
+  const preview = OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, myName));
+  // 미리보기(권재림)는 다른 소속 충당표도 같이 읽어요 (그 소속은 아직 공개 전이어도)
+  if (preview) {
+    const others = Object.keys(OFFICIAL_FILL_PROJECT).filter((k) => k !== teamKey);
+    const res = await Promise.all(others.map((k) => loadTeamFills_(OFFICIAL_FILL_PROJECT[k], errors).catch((e) => { errors.push(k + ": " + (e && e.message ? e.message : e)); return null; })));
+    others.forEach((k, i) => { OFFICIAL_FILL_BY_TEAM[k] = res[i] ? res[i].map : {}; });
+  }
+  const conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch((e) => { errors.push("설정: " + (e && e.message ? e.message : e)); return null; });
+  const published = !!(conf && conf.published);
+  if (!published && !preview) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM[teamKey] = {}; return { enabled: false, reason: "반영 대상 아님", errors }; }
+  const { map, docs } = await loadTeamFills_(cfg, errors);
   OFFICIAL_FILL_ = map;
-  return { enabled: true, published, days: Object.keys(map).length, docs: docs.filter(Boolean).length, errors };
+  OFFICIAL_FILL_BY_TEAM[teamKey] = map;
+  return { enabled: true, published, days: Object.keys(map).length, docs, errors };
 }
 // 그날 운용 충당표에 들어 있는 사람 이름들 (전체·DIA순서에서 다른 사람 칸도 바꾸기 위해)
 // ── 🆕 폰 푸시 알림 (충당 교번이 지정되면 앱을 안 열어도 알림) ──
@@ -3336,11 +3349,11 @@ async function enablePushNotifications(teamKey, myName) {
 
 function getOfficialFillNames(teamKey, dateStr) {
   if (!OFFICIAL_FILL_PROJECT[teamKey]) return [];
-  return Object.keys(OFFICIAL_FILL_[dateStr] || {});
+  return Object.keys((OFFICIAL_FILL_BY_TEAM[teamKey] || {})[dateStr] || {});
 }
 function getOfficialFill(teamKey, name, dateStr) {
   if (!OFFICIAL_FILL_PROJECT[teamKey]) return null;
-  const day = OFFICIAL_FILL_[dateStr];
+  const day = (OFFICIAL_FILL_BY_TEAM[teamKey] || {})[dateStr];
   if (!day) return null;
   const n = String(name || "").trim();
   const key = Object.keys(day).find((k) => samePersonName(k, n));
