@@ -851,7 +851,7 @@ function App() {
     const kept = CONFIRMED_SWAPS_.filter((sw) => String(sw.end || "") >= limit);
     if (kept.length !== CONFIRMED_SWAPS_.length) { CONFIRMED_SWAPS_ = kept; saveConfirmedSwaps(kept); }
     return kept;
-    });
+  });
   const setConfirmedSwaps = (list) => { CONFIRMED_SWAPS_ = list; saveConfirmedSwaps(list); setConfirmedSwapsState(list); };
 
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -1703,9 +1703,9 @@ function App() {
     setAllowProfileEdit(false); 
     const today = getKoreaToday(); 
     setHomeDate(today); 
-    setBrowseDate(today);
+    setBrowseDate(today); 
     setMonthDate(today); 
-    setGroupBaseDate(today); 
+    setGroupBaseDate(today);
     setGroupMonth(getDisplayMonthValue(today)); 
     setSelectedGroupDate("");
     if (effectiveData) { 
@@ -2557,7 +2557,7 @@ function App() {
                   const contextTd = (code, violated) => (
                     <td style={cellStyle({ padding: 0, minWidth: COL_W, width: COL_W, background: violated ? "#fee2e2" : "#fffaf0" }, violated)}>
                       <div style={{ padding: "5px 1px", textAlign: "center", fontWeight: "700", fontSize: "11px", whiteSpace: "nowrap", color: violated ? "#b91c1c" : "#9a5b13" }}>{codeLabel(code, violated)}</div>
-</td>
+                    </td>
                   );
                   const rangeTd = (code, violated) => (
                     <td className="active-col" style={cellStyle({ padding: 0, minWidth: COL_W, width: COL_W }, violated)}>
@@ -2719,10 +2719,11 @@ function App() {
                   try {
                     await enablePushNotifications(mySelection?.teamKey || "ks", mySelection?.name || "");
                     setPushOn(true);
-                    alert("🔔 폰 알림을 켰어요.\n충당 교번이 지정되면 앱을 안 열어도 알림이 와요.");
+                    alert("🔔 폰 알림을 켰어요.\n충당 교번이 지정되면 앱을 안 열어도 알림이 와요.\n\n" + PUSH_BOTH_APPS_NOTE);
                   } catch (err) { alert(err && err.message ? err.message : String(err)); }
                   finally { setPushBusy(false); }
                 }}>{pushBusy ? "알림 등록 중..." : pushOn ? "🔔 폰 알림 켜짐 (다시 등록하려면 누르세요)" : "🔔 폰 알림 받기"}</button>}
+                {PUSH_ENABLED && <div className="help-text" style={{ margin: "6px 0 0", fontSize: 12, whiteSpace: "pre-line" }}>{PUSH_BOTH_APPS_NOTE}</div>}
               </>
             )}
 
@@ -3245,6 +3246,9 @@ const PUSH_VAPID_KEY = "BNtUDASZjVyUTdUAcXoAtVByrQNRlKwxeVxbB0o52wS5jR04vydXo_pi
 const LS_PUSH_ON = "gyobeon_push_on";
 // 폰 푸시 알림 사용 여부 (끄려면 false - 그러면 교번앱을 열 때 팝업으로만 알려줘요)
 const PUSH_ENABLED = true;
+// 🔔 실사용 전환 때 true로 - 사용법에 "충당 알림" 항목이 보여요
+const PUSH_PUBLIC = false;
+const PUSH_BOTH_APPS_NOTE = "📌 휴가앱도 폰에 설치했다면 휴가앱 알림도 꼭 허용해 주세요. 꺼져 있으면 휴가앱을 열 때 교번앱 알림이 끊겨요.\n(폰 설정 → 애플리케이션 → 휴가앱 → 알림 → 허용)";
 const PUSH_SW_SCOPE = "./firebase-cloud-messaging-push-scope";
 // 서비스워커 파일 버전 - firebase-messaging-sw.js를 고치면 숫자를 올려요 (폰이 무조건 새 파일을 받게)
 const PUSH_SW_URL = "firebase-messaging-sw.js?v=3";
@@ -3375,6 +3379,7 @@ const GUIDE_ITEMS = [
   { q: "폰을 바꿔도 내 설정을 유지할 수 있어요?", a: ["**설정 → 데이터 백업 및 복구**에서 백업 파일을 저장해 두고, 새 폰에서 복구하면 돼요."] },
   { q: "\"최신 인원/교번 정보가 있습니다\"가 떠요.", a: ["교번표가 새로 바뀌었다는 알림이에요. **업데이트**를 누르면 최신 교번으로 반영돼요."] }
 ];
+if (PUSH_PUBLIC) GUIDE_ITEMS.push({ q: "충당 교번 알림은 어떻게 받아요?", a: ["**설정 → 🔔 폰 알림 받기**를 누르고 알림을 허용하면, 운용에서 내 충당 교번을 지정할 때 폰으로 알림이 와요.", "휴가앱과 교번앱은 같은 주소를 쓰는 앱이라, **휴가앱 알림도 꼭 허용**해야 해요. 꺼져 있으면 휴가앱을 열 때 교번앱 알림이 끊겨요.", "• 폰 **설정 → 애플리케이션 → 휴가앱 → 알림 → 허용**", "알림을 못 받았더라도 교번앱을 열면 팝업으로 다시 알려줘요."] });
 function renderGuideText(text) {
   return String(text).split(/(\*\*[^*]+\*\*)/).filter(Boolean).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i} style={{ color: "#2563eb" }}>{part.slice(2, -2)}</strong> : part);
 }
@@ -3407,4 +3412,3 @@ function getPersonGyobunForDate(data, remoteRoster, teamKey, name, dateStr, over
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(<App />);
-            
