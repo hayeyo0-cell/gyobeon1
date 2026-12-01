@@ -851,7 +851,7 @@ function App() {
     const kept = CONFIRMED_SWAPS_.filter((sw) => String(sw.end || "") >= limit);
     if (kept.length !== CONFIRMED_SWAPS_.length) { CONFIRMED_SWAPS_ = kept; saveConfirmedSwaps(kept); }
     return kept;
-  });
+    });
   const setConfirmedSwaps = (list) => { CONFIRMED_SWAPS_ = list; saveConfirmedSwaps(list); setConfirmedSwapsState(list); };
 
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -1703,7 +1703,7 @@ function App() {
     setAllowProfileEdit(false); 
     const today = getKoreaToday(); 
     setHomeDate(today); 
-    setBrowseDate(today); 
+    setBrowseDate(today);
     setMonthDate(today); 
     setGroupBaseDate(today); 
     setGroupMonth(getDisplayMonthValue(today)); 
@@ -2551,13 +2551,13 @@ function App() {
                       <div style={{ padding: "5px 1px", textAlign: "center" }}>
                         <div style={{ fontSize: "10px", color: "#c2751b", fontWeight: "800" }}>{label}</div>
                         <div style={{ fontSize: "11px", fontWeight: "700", color: "#c2751b" }}>{formatMonthDay(date)}</div>
-                     </div>
+                      </div>
                     </th>
                   );
                   const contextTd = (code, violated) => (
                     <td style={cellStyle({ padding: 0, minWidth: COL_W, width: COL_W, background: violated ? "#fee2e2" : "#fffaf0" }, violated)}>
                       <div style={{ padding: "5px 1px", textAlign: "center", fontWeight: "700", fontSize: "11px", whiteSpace: "nowrap", color: violated ? "#b91c1c" : "#9a5b13" }}>{codeLabel(code, violated)}</div>
-                    </td>
+</td>
                   );
                   const rangeTd = (code, violated) => (
                     <td className="active-col" style={cellStyle({ padding: 0, minWidth: COL_W, width: COL_W }, violated)}>
@@ -3246,6 +3246,8 @@ const LS_PUSH_ON = "gyobeon_push_on";
 // 폰 푸시 알림 사용 여부 (끄려면 false - 그러면 교번앱을 열 때 팝업으로만 알려줘요)
 const PUSH_ENABLED = true;
 const PUSH_SW_SCOPE = "./firebase-cloud-messaging-push-scope";
+// 서비스워커 파일 버전 - firebase-messaging-sw.js를 고치면 숫자를 올려요 (폰이 무조건 새 파일을 받게)
+const PUSH_SW_URL = "firebase-messaging-sw.js?v=3";
 // 🔎 푸시 진단 기록 - push_tokens/dbg_<이름> 문서에 상태를 남겨요 (Apps Script showTokens로 확인)
 function pushDebug_(myName, fields) {
   try {
@@ -3271,10 +3273,13 @@ async function checkPushAlive_(teamKey, myName) {
     hasReg: !!reg,
     hasSub: !!sub,
     endpointTail: sub ? sub.endpoint.slice(-12) : "",
-    swList: regs.map((r) => (r.scope || "").replace(location.origin, "") + " ← " + ((r.active && r.active.scriptURL) || "").split("/").pop()).join(" | ")
+    swList: regs.map((r) => (r.scope || "").replace(location.origin, "") + " ← " + ((r.active && r.active.scriptURL) || "").split("/").pop()).join(" | "),
+    swActive: reg && reg.active ? reg.active.scriptURL.split("/").pop() : "없음"
   });
-  // 등록이 사라졌을 때만 다시 등록해요
-  if (Notification.permission === "granted" && (!reg || !sub)) await enablePushNotifications(teamKey, myName);
+  // 등록이 사라졌거나, 폰의 서비스워커가 예전 파일이면 다시 등록해요
+  const swUrl = reg && reg.active ? reg.active.scriptURL : "";
+  const oldSw = !!reg && swUrl.indexOf(PUSH_SW_URL.split("?")[1]) === -1;
+  if (Notification.permission === "granted" && (!reg || !sub || oldSw)) await enablePushNotifications(teamKey, myName);
 }
 function loadScriptOnce_(src) {
   return new Promise((resolve, reject) => {
@@ -3307,7 +3312,7 @@ async function enablePushNotifications(teamKey, myName) {
       if (url.indexOf("firebase-messaging-sw.js") !== -1 && r.scope.replace(/\/?$/, "") !== want) await r.unregister();
     }
   } catch (_) {}
-  const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js", { scope: PUSH_SW_SCOPE });
+  const reg = await navigator.serviceWorker.register(PUSH_SW_URL, { scope: PUSH_SW_SCOPE });
   await new Promise((resolve) => {
     if (reg.active) return resolve();
     const sw = reg.installing || reg.waiting;
@@ -3402,3 +3407,4 @@ function getPersonGyobunForDate(data, remoteRoster, teamKey, name, dateStr, over
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(<App />);
+            
