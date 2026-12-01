@@ -3283,7 +3283,7 @@ const PUSH_PUBLIC = false;
 const PUSH_BOTH_APPS_NOTE = "📌 휴가앱도 폰에 설치했다면 휴가앱 알림도 꼭 허용해 주세요. 꺼져 있으면 휴가앱을 열 때 교번앱 알림이 끊겨요.\n(폰 설정 → 애플리케이션 → 휴가앱 → 알림 → 허용)";
 const PUSH_SW_SCOPE = "./firebase-cloud-messaging-push-scope";
 // 서비스워커 파일 버전 - firebase-messaging-sw.js를 고치면 숫자를 올려요 (폰이 무조건 새 파일을 받게)
-const PUSH_SW_URL = "firebase-messaging-sw.js?v=3";
+const PUSH_SW_URL = "firebase-messaging-sw.js?v=4";
 // 🔎 푸시 진단 기록 - push_tokens/dbg_<이름> 문서에 상태를 남겨요 (Apps Script showTokens로 확인)
 function pushDebug_(myName, fields) {
   try {
