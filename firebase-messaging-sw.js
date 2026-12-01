@@ -1,4 +1,4 @@
-// 교번앱 푸시 알림 받기용 (버전 3 - 진단 기록 포함)
+// 교번앱·휴가앱 푸시 알림 받기용 (버전 4 - 알림마다 열 앱 주소 따로)
 // 교번앱 저장소(gyobeon1) 맨 위 폴더, app.js·index.html과 같은 곳에 덮어써서 올려주세요.
 // 알림이 오면 "항상" 직접 화면에 띄워요. (안 띄우면 크롬이 알림 등록을 끊어버릴 수 있어요)
 
@@ -17,7 +17,7 @@ function dbg(fields) {
 }
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(Promise.all([self.clients.claim(), dbg({ swActivatedAt: new Date().toISOString(), swVersion: "3" })])));
+self.addEventListener("activate", (e) => e.waitUntil(Promise.all([self.clients.claim(), dbg({ swActivatedAt: new Date().toISOString(), swVersion: "4" })])));
 
 self.addEventListener("push", (event) => {
   let d = {};
@@ -46,9 +46,12 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const link = (event.notification.data && event.notification.data.link) || APP_LINK;
   event.waitUntil((async () => {
+    // 알림에 들어 있는 주소의 앱(교번앱 /gyobeon1/ 또는 휴가앱 /vacation/ 등)이 열려 있으면 그 창을, 없으면 새로 열어요
+    let base = APP_LINK;
+    try { const u = new URL(link); base = u.origin + u.pathname; } catch (_) {}
     const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const c of list) {
-      if (c.url.indexOf("/gyobeon1") !== -1 && "focus" in c) return c.focus();
+      if (c.url.indexOf(base) === 0 && "focus" in c) return c.focus();
     }
     return self.clients.openWindow(link);
   })());
