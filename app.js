@@ -775,10 +775,16 @@ function App() {
         const myCount = Object.keys(OFFICIAL_FILL_).filter((d) => getOfficialFill(teamKey, myName, d)).length;
         setOfficialFillStatus(`${hhmm} · 문서 ${res.docs}개 · ${res.days}일치 충당 · 내 충당 ${myCount}건${errTxt}`);
         const today = getKoreaToday();
-        const mine = Object.keys(OFFICIAL_FILL_).filter((d) => d >= today).sort().map((d) => {
+        const mine = Object.keys(OFFICIAL_FILL_).filter((d) => d >= today).map((d) => {
           const hit = getOfficialFill(teamKey, myName, d);
           return hit ? { date: d, fill: hit.fill, label: hit.label } : null;
         }).filter(Boolean);
+        // 대기 확정도 팝업으로 알려줘요 (교번은 그대로)
+        Object.keys(OFFICIAL_STANDBY_).filter((d) => d >= today).forEach((d) => {
+          const k = Object.keys(OFFICIAL_STANDBY_[d] || {}).find((n) => samePersonName(n, myName));
+          if (k && !mine.some((m) => m.date === d)) mine.push({ date: d, fill: "대기 확정", label: OFFICIAL_STANDBY_[d][k].label });
+        });
+        mine.sort((a, b) => a.date.localeCompare(b.date));
         const sig = mine.map((m) => `${m.date}:${m.fill}`).join("|");
         const seenKey = "gyobeon_official_fill_seen2_" + teamKey; // 2: "다시 보지 않기" 도입 때 예전 확인 기록은 초기화
         let seen = "";
@@ -853,10 +859,10 @@ function App() {
     return kept;
   });
   const setConfirmedSwaps = (list) => { CONFIRMED_SWAPS_ = list; saveConfirmedSwaps(list); setConfirmedSwapsState(list); };
-
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [initialRemoteChecked, setInitialRemoteChecked] = useState(false);
   const [postSetupRemoteCheckNeeded, setPostSetupRemoteCheckNeeded] = useState(false);
+
   const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem(LS_DARK_MODE) === 'true');
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [swipeTransition, setSwipeTransition] = useState("");
@@ -2573,10 +2579,10 @@ function App() {
                               {contextTh(dayBefore, "전날")}
                               {swapDateRange.map((date) => (
                                 <th key={date} style={{ padding: 0, minWidth: COL_W, width: COL_W }}>
-<div style={{ padding: "5px 1px", textAlign: "center" }}>
+                                  <div style={{ padding: "5px 1px", textAlign: "center" }}>
                                     <div style={{ fontSize: "11px", fontWeight: "700" }}>{formatMonthDay(date)}</div>
                                   </div>
-                                </th>
+                                                 </th>
                               ))}
                               {contextTh(dayAfter, "다음날")}
                             </tr>
@@ -3059,7 +3065,7 @@ function App() {
         <div className="modal-backdrop" onClick={() => { if (officialFillNoMore) { try { localStorage.setItem(officialFillNotice.seenKey, officialFillNotice.sig); } catch (_) {} } setOfficialFillNotice(null); }}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-title">📢 충당 교번이 지정됐어요</div>
-            <div className="help-text" style={{ marginTop: 8 }}>운용에서 지정한 충당 교번이에요. 그날은 이 교번 기준으로 보여요.</div>
+            <div className="help-text" style={{ marginTop: 8 }}>운용에서 지정한 충당 교번이에요. 그날은 이 교번 기준으로 보여요.{officialFillNotice.list.some((m) => m.fill === "대기 확정") ? " (대기 확정 = 그날 실제로 대기 근무)" : ""}</div>
             <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
               {officialFillNotice.list.map((m) => {
                 const dd = new Date(m.date + "T00:00:00");
@@ -3068,7 +3074,7 @@ function App() {
                   <div key={m.date} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 10, background: "#f4f6fa", fontSize: 15, fontWeight: 800 }}>
                     <span style={{ minWidth: 92 }}>{dd.getMonth() + 1}/{dd.getDate()} ({wd})</span>
                     <span style={{ color: "#6b7280", fontSize: 13 }}>{m.label}</span>
-                    <span style={{ marginLeft: "auto", color: "#c62828", fontSize: 17 }}>→ {m.fill}</span>
+                    <span style={{ marginLeft: "auto", color: m.fill === "대기 확정" ? "#0F6E56" : "#c62828", fontSize: 17 }}>→ {m.fill}</span>
                   </div>
                 );
               })}
@@ -3184,7 +3190,9 @@ function isFillableCode(teamKey, dateStr, code) {
 const OFFICIAL_FILL_PROJECT = { ks: { projectId: "vacation-31f9f", branch: "경산" }, my: { projectId: "vacation-test-2fe76", branch: "문양" } };
 const OFFICIAL_FILL_PREVIEW_NAMES = ["권재림"];
 let OFFICIAL_FILL_ = {}; // 내 소속 충당표 { "2026-12-03": { "홍길동": { fill, label } } }
-let OFFICIAL_FILL_BY_TEAM = {}; // 소속별 충당표 { ks: {...}, my: {...} } - 미리보기(권재림)는 다른 소속도 읽어서 전체·DIA에서 볼 수 있어요
+let OFFICIAL_FILL_BY_TEAM = {};
+// "대기 확정" - 교번은 원래 대기 그대로지만, 실제로 대기 근무를 선다는 알림(팝업)용 { "2026-12-09": { "이세학": { label: "대2" } } }
+let OFFICIAL_STANDBY_ = {}; // 소속별 충당표 { ks: {...}, my: {...} } - 미리보기(권재림)는 다른 소속도 읽어서 전체·DIA에서 볼 수 있어요
 const OFFICIAL_FILL_SKIP = ["", "대기", "대기휴무", "又"];
 function fsValue_(v) {
   if (!v || typeof v !== "object") return v;
@@ -3218,23 +3226,29 @@ async function loadTeamFills_(cfg, errors) {
   const months = [-1, 0, 1].map((k) => { const x = new Date(d.getFullYear(), d.getMonth() + k, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; });
   const docs = await Promise.all(months.map((ym) => fetchFsDoc_(cfg.projectId, `fill_assignments/${cfg.branch}_${ym}`).catch((e) => { errors.push(ym + ": " + (e && e.message ? e.message : e)); return null; })));
   const map = {};
+  const standby = {};
   docs.forEach((doc) => {
     Object.entries((doc && doc.days) || {}).forEach(([date, day]) => {
       const rows = (day && day.rows) || {};
       Object.values(rows).forEach((r) => {
         const fill = String((r && r.fill) || "").trim();
         const name = String((r && r.name) || "").trim();
+        if (name && fill === "대기확정") {
+          if (!standby[date]) standby[date] = {};
+          standby[date][name] = { label: String(r.label || r.code || "").trim() };
+          return;
+        }
         if (!name || OFFICIAL_FILL_SKIP.includes(fill)) return;
         if (!map[date]) map[date] = {};
         map[date][name] = { fill, label: String(r.label || r.code || "").trim() };
       });
     });
   });
-  return { map, docs: docs.filter(Boolean).length };
+  return { map, standby, docs: docs.filter(Boolean).length };
 }
 async function loadOfficialFills(teamKey, myName) {
   const cfg = OFFICIAL_FILL_PROJECT[teamKey];
-  if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; return { enabled: false }; }
+  if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; OFFICIAL_STANDBY_ = {}; return { enabled: false }; }
   const errors = [];
   const globalPreview = OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, myName));
   // 미리보기(권재림)는 다른 소속 충당표도 같이 읽어요 (그 소속은 아직 공개 전이어도)
@@ -3250,8 +3264,9 @@ async function loadOfficialFills(teamKey, myName) {
   const preview = globalPreview || teamPreview;
   try { localStorage.setItem("gyobeon_fill_eligible_" + teamKey, preview || published ? "1" : ""); } catch (_) {}
   if (!published && !preview) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM[teamKey] = {}; return { enabled: false, reason: "반영 대상 아님", errors }; }
-  const { map, docs } = await loadTeamFills_(cfg, errors);
+  const { map, standby, docs } = await loadTeamFills_(cfg, errors);
   OFFICIAL_FILL_ = map;
+  OFFICIAL_STANDBY_ = standby;
   OFFICIAL_FILL_BY_TEAM[teamKey] = map;
   return { enabled: true, published, days: Object.keys(map).length, docs, errors };
 }
