@@ -777,7 +777,7 @@ function App() {
         const today = getKoreaToday();
         const mine = Object.keys(OFFICIAL_FILL_).filter((d) => d >= today).map((d) => {
           const hit = getOfficialFill(teamKey, myName, d);
-          return hit ? { date: d, fill: hit.fill, label: hit.label } : null;
+          return hit ? { date: d, fill: hit.fill, label: hit.label, kind: hit.kind || "" } : null;
         }).filter(Boolean);
         // 대기 확정도 팝업으로 알려줘요 (교번은 그대로)
         Object.keys(OFFICIAL_STANDBY_).filter((d) => d >= today).forEach((d) => {
@@ -859,6 +859,7 @@ function App() {
     return kept;
   });
   const setConfirmedSwaps = (list) => { CONFIRMED_SWAPS_ = list; saveConfirmedSwaps(list); setConfirmedSwapsState(list); };
+
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [initialRemoteChecked, setInitialRemoteChecked] = useState(false);
   const [postSetupRemoteCheckNeeded, setPostSetupRemoteCheckNeeded] = useState(false);
@@ -1273,7 +1274,7 @@ function App() {
     // 대기·휴무인 날 충당 교번을 지정해 뒀으면 그날만 충당 교번 기준으로 (출퇴근 시간·행로표 포함)
     const fill = applyStandbyFill(overrides, myTeamKey2, String(mySelection?.name || "").trim(), homeDate, base.code);
     if (!fill.from) return base;
-    return { ...base, code: fill.code, substitutedFrom: fill.from, time: team2 ? pickWorktime(team2, fill.code, homeDate) : base.time };
+    return { ...base, code: fill.code, substitutedFrom: fill.from, changed: !!fill.changed, time: team2 ? pickWorktime(team2, fill.code, homeDate) : base.time };
   }, [effectiveData, remoteRoster, homeDate, selectedTeam, mySelection, holidayVersion, wordtimeVersion, overrides, confirmedSwaps, officialFillVer]);
 
   const homePathImage = useMemo(() => {
@@ -1352,7 +1353,7 @@ function App() {
         if (!cell || !cell.name || cell.substitutedFrom || samePersonName(cell.name, myNameForFill)) return cell;
         const off = getOfficialFill(viewTeam, cell.name, browseDate);
         if (!off || !off.fill || normalizeCodeKey(off.fill) === normalizeCodeKey(cell.code)) return cell;
-        return { ...cell, code: off.fill, substitutedFrom: cell.code };
+        return { ...cell, code: off.fill, substitutedFrom: cell.code, changed: off.kind === "change" };
       });
     }
 
@@ -1517,7 +1518,7 @@ function App() {
         const row = rows[idx];
         const fill = samePersonName(name, myNameForFill) ? applyStandbyFill(overrides, viewTeam, name, browseDate, row.code) : (() => {
           const off = getOfficialFill(viewTeam, name, browseDate);
-          return off && off.fill && normalizeCodeKey(off.fill) !== normalizeCodeKey(row.code) ? { code: off.fill, from: row.code } : { from: null };
+          return off && off.fill && normalizeCodeKey(off.fill) !== normalizeCodeKey(row.code) ? { code: off.fill, from: row.code, changed: off.kind === "change" } : { from: null };
         })();
         if (!fill.from) return;
         const t = rows.findIndex((r) => normalizeCodeKey(r.code) === normalizeCodeKey(fill.code));
@@ -1528,10 +1529,10 @@ function App() {
         const next = rows.slice();
         moves.forEach((m) => {
           if (m.t !== -1 && m.t !== m.idx) { if (!targets.has(m.idx)) next[m.idx] = { ...rows[m.idx], name: "", displayName: "", movedTo: m.fill.code }; }
-          else next[m.idx] = { ...rows[m.idx], code: m.fill.code, substitutedFrom: m.fill.from };
+          else next[m.idx] = { ...rows[m.idx], code: m.fill.code, substitutedFrom: m.fill.from, changed: !!m.fill.changed };
         });
         moves.forEach((m) => {
-          if (m.t !== -1 && m.t !== m.idx) next[m.t] = { ...rows[m.t], name: m.row.name, displayName: m.row.displayName, idx: m.row.idx, substitutedFrom: m.fill.from, movedTo: undefined };
+          if (m.t !== -1 && m.t !== m.idx) next[m.t] = { ...rows[m.t], name: m.row.name, displayName: m.row.displayName, idx: m.row.idx, substitutedFrom: m.fill.from, changed: !!m.fill.changed, movedTo: undefined };
         });
         rows = next;
       }
@@ -1720,6 +1721,7 @@ function App() {
     setInitialRemoteChecked(false); 
     setPostSetupRemoteCheckNeeded(true);
   }
+
   function startReconfigureProfile() {
     setAllowProfileEdit(true);
     const nextTeam = mySelection?.teamKey || selectedTeam || "ks";
@@ -2107,7 +2109,7 @@ function App() {
                   <div className="center-view">
                     <div className="main-code" style={{ color: getDateBasedColor(homeDate) }}>{showCode(mySelection?.teamKey || selectedTeam, homeDate, myInfo?.code) || "-"} {weekdayName(homeDate)}</div>
                     <div className="main-time" style={{ color: getDateBasedColor(homeDate) }}>{myInfo?.time || "----"}</div>
-                    {myInfo?.substitutedFrom && <div style={{ fontSize: 13, fontWeight: 800, color: "#e08a20", marginTop: 2 }}>{showCode(mySelection?.teamKey || selectedTeam, homeDate, myInfo.substitutedFrom)} → {myInfo.code} 충당</div>}
+                    {myInfo?.substitutedFrom && (myInfo.changed ? <div style={{ fontSize: 13, fontWeight: 800, color: "#185FA5", marginTop: 2 }}>🔄 교번변경 · 원래 {showCode(mySelection?.teamKey || selectedTeam, homeDate, myInfo.substitutedFrom)}</div> : <div style={{ fontSize: 13, fontWeight: 800, color: "#e08a20", marginTop: 2 }}>{showCode(mySelection?.teamKey || selectedTeam, homeDate, myInfo.substitutedFrom)} → {myInfo.code} 충당</div>)}
                     {myInfo?.swappedFrom && <div style={{ fontSize: 13, fontWeight: 800, color: "#7c3aed", marginTop: 2 }}>🔁 교번변경 · 원래 {showCode(mySelection?.teamKey || selectedTeam, homeDate, myInfo.swappedFrom)} ({overrides[getOverrideKey(mySelection?.teamKey || selectedTeam, myInfo.swapPartner)]?.alias || myInfo.swapPartner}님과 교환)</div>}
                     <div className="main-subinfo">{TEAM_LABELS[mySelection?.teamKey || selectedTeam] || "-"} / {myInfo?.displayName || mySelection?.name || "-"}</div>
                     {homePathImage && (
@@ -2231,7 +2233,7 @@ function App() {
                               <div className="all-name">
                                   {item.displayName || item.name || "-"}
                                   {item.swappedFrom && <div style={{ fontSize: '9px', fontWeight: 800, color: "#7c3aed" }}>🔁교번변경</div>}
-                                  {item.substitutedFrom && <div style={{ fontSize: '9px', fontWeight: 800, color: "#e08a20", whiteSpace: "nowrap" }}>📢{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} 충당</div>}
+                                  {item.substitutedFrom && <div style={{ fontSize: '9px', fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄" : "📢"}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>}
                                   {searchQuery && (
                                     <div style={{fontSize: '9px', opacity: 0.8, fontWeight: "600"}}>
                                       [{TEAM_LABELS[item.teamKey]}]
@@ -2268,7 +2270,7 @@ function App() {
                           }} style={{ flex: 1, display: "flex", alignItems: "center", gap: "16px", fontSize: 18 }}>
                             <div style={{ fontWeight: 900, width: 60, color: getDateBasedColor(browseDate), lineHeight: 1.15 }}>
                               {showCode(item.teamKey || viewTeam, browseDate, item.code)}
-                              {item.substitutedFrom && <div style={{ fontSize: 11, fontWeight: 800, color: "#e08a20", whiteSpace: "nowrap" }}>{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} 충당</div>}
+                              {item.substitutedFrom && <div style={{ fontSize: 11, fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄 " : ""}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>}
                             </div>
                             {item.movedTo ? <div style={{ fontWeight: 800, fontSize: 15, color: "#e08a20" }}>→ {item.movedTo} 충당</div> : <div style={{ fontWeight: 800 }}>{item.displayName || item.name}{item.swappedFrom && <div style={{ fontSize: 11, fontWeight: 800, color: "#7c3aed" }}>🔁 {item.swappedFrom}님과 교번변경</div>}</div>}
                           </div>
@@ -2337,7 +2339,7 @@ function App() {
                           }} onContextMenu={(e) => { e.preventDefault(); openMonthShiftEdit(date, item); }}>
                             <div className={`month-cell-inner ${toneClass}`}>
                               <div className={`month-day ${toneClass}`}>{parseLocalDate(date).getDate()}</div>
-                              <div className={`month-code-line ${toneClass}`} style={{ cursor: "pointer", borderBottom: "1px dashed #ccc", fontWeight: "900" }} onClick={(e) => { e.stopPropagation(); openMonthShiftEdit(date, item); }}>{item?.officialFill ? "📢" : item?.swappedFrom ? "🔁" : ""}{showCode(targetTeamKey, date, item?.code) || "-"}</div>
+                              <div className={`month-code-line ${toneClass}`} style={{ cursor: "pointer", borderBottom: "1px dashed #ccc", fontWeight: "900" }} onClick={(e) => { e.stopPropagation(); openMonthShiftEdit(date, item); }}>{item?.officialFill ? (item.changed ? "🔄" : "📢") : item?.swappedFrom ? "🔁" : ""}{showCode(targetTeamKey, date, item?.code) || "-"}</div>
                               <div className="month-time-wrap">
                                 <div className={`month-time-line ${toneClass}`}>{startTime || "-"}</div>
                                 <div className={`month-time-line ${toneClass}`}>{endTime || ""}</div>
@@ -2582,7 +2584,7 @@ function App() {
                                   <div style={{ padding: "5px 1px", textAlign: "center" }}>
                                     <div style={{ fontSize: "11px", fontWeight: "700" }}>{formatMonthDay(date)}</div>
                                   </div>
-                                                 </th>
+                                </th>
                               ))}
                               {contextTh(dayAfter, "다음날")}
                             </tr>
@@ -3074,7 +3076,7 @@ function App() {
                   <div key={m.date} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 10, background: "#f4f6fa", fontSize: 15, fontWeight: 800 }}>
                     <span style={{ minWidth: 92 }}>{dd.getMonth() + 1}/{dd.getDate()} ({wd})</span>
                     <span style={{ color: "#6b7280", fontSize: 13 }}>{m.label}</span>
-                    <span style={{ marginLeft: "auto", color: m.fill === "대기 확정" ? "#0F6E56" : "#c62828", fontSize: 17 }}>→ {m.fill}</span>
+                    <span style={{ marginLeft: "auto", color: m.fill === "대기 확정" ? "#0F6E56" : m.kind === "change" ? "#185FA5" : "#c62828", fontSize: 17 }}>{m.kind === "change" ? "🔄 " : "→ "}{m.fill}{m.kind === "change" ? " (교번변경)" : ""}</span>
                   </div>
                 );
               })}
@@ -3242,6 +3244,20 @@ async function loadTeamFills_(cfg, errors) {
         if (!map[date]) map[date] = {};
         map[date][name] = { fill, label: String(r.label || r.code || "").trim() };
       });
+      // 🔄 운용이 입력한 그날 교번변경 (두 사람 맞바꾸기 / 한 사람 변경) - 충당이 있으면 충당이 우선
+      const changes = Array.isArray(day && day.changes) ? day.changes : [];
+      const put = (nm, code, from, withName) => {
+        const n2 = String(nm || "").trim(), c2 = String(code || "").trim();
+        if (!n2 || !c2) return;
+        if (!map[date]) map[date] = {};
+        if (map[date][n2]) return;
+        map[date][n2] = { fill: c2, label: String(from || "").trim(), kind: "change", with: withName || "" };
+      };
+      changes.forEach((c) => {
+        if (!c || !c.a) return;
+        if (c.type === "swap" && c.b) { put(c.a.name, c.b.code, c.a.code, c.b.name); put(c.b.name, c.a.code, c.b.code, c.a.name); }
+        else if (c.type === "set") put(c.a.name, c.to, c.a.code, "");
+      });
     });
   });
   return { map, standby, docs: docs.filter(Boolean).length };
@@ -3383,7 +3399,7 @@ function applyStandbyFill(overrides, teamKey, name, dateStr, baseCode) {
   const base = String(baseCode || "").trim();
   // 운용이 지정한 충당이 있으면 그게 우선 (전날 야간을 이어서 하는 비번처럼 일반 교번인 날도 포함)
   const off = name ? getOfficialFill(teamKey, name, dateStr) : null;
-  if (off && off.fill && off.fill !== base) return { code: off.fill, from: base, official: true };
+  if (off && off.fill && off.fill !== base) return { code: off.fill, from: base, official: true, changed: off.kind === "change" };
   if (!isFillableCode(teamKey, dateStr, base) || !name) return { code: baseCode, from: null };
   const override = (overrides || {})[getOverrideKey(teamKey, name)] || {};
   const filled = String((override.monthShifts && override.monthShifts[dateStr]) || "").trim();
@@ -3425,7 +3441,7 @@ function getPersonGyobunForDate(data, remoteRoster, teamKey, name, dateStr, over
     const off = getOfficialFill(teamKey, name, dateStr);
     if (off && off.fill) {
       const base = getPersonGyobunForDate(data, remoteRoster, teamKey, name, dateStr, {}, mySelection, { ...opts, noOfficial: true });
-      if (base && normalizeCodeKey(base.code) !== normalizeCodeKey(off.fill)) return { ...base, code: off.fill, substitutedFrom: base.code, officialFill: true };
+      if (base && normalizeCodeKey(base.code) !== normalizeCodeKey(off.fill)) return { ...base, code: off.fill, substitutedFrom: base.code, officialFill: true, changed: off.kind === "change" };
     }
   }
   if (override.monthShifts && override.monthShifts[dateStr]) {
