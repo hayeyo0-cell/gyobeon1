@@ -743,10 +743,20 @@ function App() {
   const [overrides, setOverrides] = useState({});
   // 🆕 알림을 켜둔 폰이면 앱을 열 때마다 조용히 다시 등록해요 (폰 알림 주소가 바뀌어도 자동으로 맞춰져요)
   useEffect(() => {
+    if (!PUSH_ENABLED) {
+      // 푸시를 끈 동안에는 예전에 등록해둔 알림용 서비스워커를 정리해요
+      try {
+        if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => {
+          const url = (r.active && r.active.scriptURL) || (r.waiting && r.waiting.scriptURL) || (r.installing && r.installing.scriptURL) || "";
+          if (url.indexOf("firebase-messaging-sw.js") !== -1) r.unregister();
+        })).catch(() => {});
+      } catch (_) {}
+      return;
+    }
     if (!pushOn) return;
     const name = String(mySelection?.name || "").trim();
     if (!name || typeof Notification === "undefined" || Notification.permission !== "granted") return;
-    const t = setTimeout(() => { enablePushNotifications(mySelection?.teamKey || "ks", name).catch((err) => console.warn("알림 자동 재등록 실패:", err)); }, 3000);
+    const t = setTimeout(() => { checkPushAlive_(mySelection?.teamKey || "ks", name).catch((err) => { console.warn("알림 확인 실패:", err); pushDebug_(name, { pageError: new Date().toISOString() + " " + (err && err.message ? err.message : err) }); }); }, 3000);
     return () => clearTimeout(t);
   }, [pushOn, mySelection?.teamKey, mySelection?.name]);
   // 🆕 운용 충당표 읽기 - 앱을 열 때와 다시 앱으로 돌아올 때. 내 이름으로 새로 지정된 게 있으면 팝업으로 알려줘요
@@ -782,7 +792,7 @@ function App() {
     const onVis = () => { if (document.visibilityState === "visible") run(); };
     document.addEventListener("visibilitychange", onVis);
     return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
-    }, [mySelection?.teamKey, mySelection?.name, officialFillReload]);
+  }, [mySelection?.teamKey, mySelection?.name, officialFillReload]);
   const [editMode, setEditMode] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingCell, setEditingCell] = useState(null);
@@ -2541,7 +2551,7 @@ function App() {
                       <div style={{ padding: "5px 1px", textAlign: "center" }}>
                         <div style={{ fontSize: "10px", color: "#c2751b", fontWeight: "800" }}>{label}</div>
                         <div style={{ fontSize: "11px", fontWeight: "700", color: "#c2751b" }}>{formatMonthDay(date)}</div>
-                      </div>
+                     </div>
                     </th>
                   );
                   const contextTd = (code, violated) => (
@@ -2704,7 +2714,7 @@ function App() {
                   <button className="modal-btn" style={{ width: "auto", height: 38, padding: "0 12px", margin: 0, fontSize: 13 }} disabled={officialFillOff} onClick={() => setOfficialFillReload((v) => v + 1)}>🔄 다시 불러오기</button>
                 </div>
                 <div className="help-text" style={{ margin: "6px 0 0", fontSize: 12 }}>마지막 확인: {officialFillStatus || "아직 안 불러옴"}</div>
-                <button className="modal-btn" style={{ width: "100%", height: 38, margin: "8px 0 0", fontSize: 13, fontWeight: 800, background: pushOn ? "#e8f6ef" : undefined, color: pushOn ? "#0f6e56" : undefined }} disabled={pushBusy} onClick={async () => {
+                {PUSH_ENABLED && <button className="modal-btn" style={{ width: "100%", height: 38, margin: "8px 0 0", fontSize: 13, fontWeight: 800, background: pushOn ? "#e8f6ef" : undefined, color: pushOn ? "#0f6e56" : undefined }} disabled={pushBusy} onClick={async () => {
                   setPushBusy(true);
                   try {
                     await enablePushNotifications(mySelection?.teamKey || "ks", mySelection?.name || "");
@@ -2712,7 +2722,7 @@ function App() {
                     alert("🔔 폰 알림을 켰어요.\n충당 교번이 지정되면 앱을 안 열어도 알림이 와요.");
                   } catch (err) { alert(err && err.message ? err.message : String(err)); }
                   finally { setPushBusy(false); }
-                }}>{pushBusy ? "알림 등록 중..." : pushOn ? "🔔 폰 알림 켜짐 (다시 등록하려면 누르세요)" : "🔔 폰 알림 받기"}</button>
+                }}>{pushBusy ? "알림 등록 중..." : pushOn ? "🔔 폰 알림 켜짐 (다시 등록하려면 누르세요)" : "🔔 폰 알림 받기"}</button>}
               </>
             )}
 
@@ -3233,6 +3243,39 @@ async function loadOfficialFills(teamKey, myName) {
 const PUSH_FIREBASE_CONFIG = { apiKey: "AIzaSyBrBlZXbA-Tt68cnXk2XKQYms7wI3owCVI", projectId: "vacation-31f9f", messagingSenderId: "1015564758748", appId: "1:1015564758748:web:11561d3fcf11f564308e19" };
 const PUSH_VAPID_KEY = "BNtUDASZjVyUTdUAcXoAtVByrQNRlKwxeVxbB0o52wS5jR04vydXo_piJBMSqKnCIwM-tzfxtQGILSS8JI_DC8s";
 const LS_PUSH_ON = "gyobeon_push_on";
+// 폰 푸시 알림 사용 여부 (끄려면 false - 그러면 교번앱을 열 때 팝업으로만 알려줘요)
+const PUSH_ENABLED = true;
+const PUSH_SW_SCOPE = "./firebase-cloud-messaging-push-scope";
+// 🔎 푸시 진단 기록 - push_tokens/dbg_<이름> 문서에 상태를 남겨요 (Apps Script showTokens로 확인)
+function pushDebug_(myName, fields) {
+  try {
+    const nm = String(myName || "").trim();
+    if (!nm) return;
+    const f = {};
+    Object.keys(fields).forEach((k) => { f[k] = { stringValue: String(fields[k]) }; });
+    const mask = Object.keys(f).map((k) => "updateMask.fieldPaths=" + encodeURIComponent(k)).join("&");
+    const url = `https://firestore.googleapis.com/v1/projects/${PUSH_FIREBASE_CONFIG.projectId}/databases/(default)/documents/push_tokens/${encodeURIComponent("dbg_" + nm)}?${mask}&key=${PUSH_FIREBASE_CONFIG.apiKey}`;
+    fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: f }) }).catch(() => {});
+  } catch (_) {}
+}
+// 앱을 열 때 - 토큰을 새로 받지 않고(그러면 예전 토큰이 끊길 수 있어요) 알림 등록이 살아있는지만 확인해요
+async function checkPushAlive_(teamKey, myName) {
+  if (!("serviceWorker" in navigator) || typeof Notification === "undefined") return;
+  const now = new Date().toISOString();
+  const reg = await navigator.serviceWorker.getRegistration(PUSH_SW_SCOPE);
+  const sub = reg ? await reg.pushManager.getSubscription() : null;
+  const regs = await navigator.serviceWorker.getRegistrations();
+  pushDebug_(myName, {
+    pageCheckAt: now,
+    permission: Notification.permission,
+    hasReg: !!reg,
+    hasSub: !!sub,
+    endpointTail: sub ? sub.endpoint.slice(-12) : "",
+    swList: regs.map((r) => (r.scope || "").replace(location.origin, "") + " ← " + ((r.active && r.active.scriptURL) || "").split("/").pop()).join(" | ")
+  });
+  // 등록이 사라졌을 때만 다시 등록해요
+  if (Notification.permission === "granted" && (!reg || !sub)) await enablePushNotifications(teamKey, myName);
+}
 function loadScriptOnce_(src) {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`script[src="${src}"]`)) return resolve();
@@ -3255,7 +3298,16 @@ async function enablePushNotifications(teamKey, myName) {
   if (!fb.apps.length) fb.initializeApp(PUSH_FIREBASE_CONFIG);
   // 알림 전용 서비스워커는 교번앱의 다른 서비스워커(오프라인용 등)와 겹치지 않게 따로 떨어진 범위에 등록해요.
   // (같은 범위에서 다른 서비스워커가 등록되면 알림 등록이 풀려서 FCM이 UNREGISTERED를 돌려줘요)
-  const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js", { scope: "./firebase-cloud-messaging-push-scope" });
+  // 예전에 다른 범위(교번앱 기본 범위)에 등록했던 알림용 서비스워커는 정리해요 (두 개가 서로 꼬이지 않게)
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    const want = new URL(PUSH_SW_SCOPE, location.href).href.replace(/\/?$/, "");
+    for (const r of regs) {
+      const url = (r.active && r.active.scriptURL) || (r.waiting && r.waiting.scriptURL) || (r.installing && r.installing.scriptURL) || "";
+      if (url.indexOf("firebase-messaging-sw.js") !== -1 && r.scope.replace(/\/?$/, "") !== want) await r.unregister();
+    }
+  } catch (_) {}
+  const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js", { scope: PUSH_SW_SCOPE });
   await new Promise((resolve) => {
     if (reg.active) return resolve();
     const sw = reg.installing || reg.waiting;
@@ -3269,6 +3321,7 @@ async function enablePushNotifications(teamKey, myName) {
   const res = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: { name: { stringValue: String(myName || "").trim() }, team: { stringValue: teamKey || "ks" }, token: { stringValue: token }, updatedAt: { timestampValue: new Date().toISOString() } } }) });
   if (!res.ok) throw new Error("알림 등록 저장 실패 (" + res.status + ")");
   try { localStorage.setItem(LS_PUSH_ON, "1"); } catch (_) {}
+  pushDebug_(myName, { registeredAt: new Date().toISOString(), tokenTail: token.slice(-10), regScope: reg.scope.replace(location.origin, "") });
   return true;
 }
 
