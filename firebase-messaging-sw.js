@@ -1,11 +1,23 @@
-// 교번앱 푸시 알림 받기용 (버전 2)
+// 교번앱 푸시 알림 받기용 (버전 3 - 진단 기록 포함)
 // 교번앱 저장소(gyobeon1) 맨 위 폴더, app.js·index.html과 같은 곳에 덮어써서 올려주세요.
 // 알림이 오면 "항상" 직접 화면에 띄워요. (안 띄우면 크롬이 알림 등록을 끊어버릴 수 있어요)
 
 const APP_LINK = "https://hayeyo0-cell.github.io/gyobeon1/";
+const DBG_URL_BASE = "https://firestore.googleapis.com/v1/projects/vacation-31f9f/databases/(default)/documents/push_tokens/dbg_sw";
+const DBG_KEY = "AIzaSyBrBlZXbA-Tt68cnXk2XKQYms7wI3owCVI";
+
+// 🔎 진단 기록 - 알림을 받았는지, 크롬이 등록을 바꿨는지 push_tokens/dbg_sw 문서에 남겨요
+function dbg(fields) {
+  try {
+    const f = {};
+    Object.keys(fields).forEach((k) => { f[k] = { stringValue: String(fields[k]) }; });
+    const mask = Object.keys(f).map((k) => "updateMask.fieldPaths=" + encodeURIComponent(k)).join("&");
+    return fetch(DBG_URL_BASE + "?" + mask + "&key=" + DBG_KEY, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: f }) }).catch(() => {});
+  } catch (_) { return Promise.resolve(); }
+}
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) => e.waitUntil(Promise.all([self.clients.claim(), dbg({ swActivatedAt: new Date().toISOString(), swVersion: "3" })])));
 
 self.addEventListener("push", (event) => {
   let d = {};
@@ -17,12 +29,17 @@ self.addEventListener("push", (event) => {
   const title = data.title || n.title || "📢 교번앱";
   const body = data.body || n.body || "";
   const link = data.link || (d.fcmOptions && d.fcmOptions.link) || n.click_action || APP_LINK;
-  event.waitUntil(self.registration.showNotification(title, {
-    body: body,
-    tag: "gyobeon-fill-" + Date.now(),
-    renotify: true,
-    data: { link: link }
-  }));
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(title, { body: body, tag: "gyobeon-fill-" + Date.now(), renotify: true, data: { link: link } }),
+    dbg({ lastPushAt: new Date().toISOString(), lastPushTitle: title + " | " + body })
+  ]));
+});
+
+// 크롬이 알림 등록을 새로 바꾸거나 끊었을 때 기록
+self.addEventListener("pushsubscriptionchange", (event) => {
+  const oldEp = event.oldSubscription ? event.oldSubscription.endpoint.slice(-12) : "";
+  const newEp = event.newSubscription ? event.newSubscription.endpoint.slice(-12) : "";
+  event.waitUntil(dbg({ subChangeAt: new Date().toISOString(), subChange: oldEp + " → " + (newEp || "없음") }));
 });
 
 self.addEventListener("notificationclick", (event) => {
