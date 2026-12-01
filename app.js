@@ -857,7 +857,6 @@ function App() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [initialRemoteChecked, setInitialRemoteChecked] = useState(false);
   const [postSetupRemoteCheckNeeded, setPostSetupRemoteCheckNeeded] = useState(false);
-
   const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem(LS_DARK_MODE) === 'true');
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [swipeTransition, setSwipeTransition] = useState("");
@@ -1715,7 +1714,6 @@ function App() {
     setInitialRemoteChecked(false); 
     setPostSetupRemoteCheckNeeded(true);
   }
-
   function startReconfigureProfile() {
     setAllowProfileEdit(true);
     const nextTeam = mySelection?.teamKey || selectedTeam || "ks";
@@ -2569,13 +2567,13 @@ function App() {
                       <div style={{ fontWeight: "800", fontSize: "14px", marginBottom: "6px" }}>{title}</div>
                       <div className="group-table-wrap" style={{ overflowX: "auto", overflowY: "hidden" }}>
                         <table className="group-table" style={{ tableLayout: "fixed" }}>
-<thead>
+                          <thead>
                             <tr>
                               <th className="sticky-col" style={{ minWidth: "48px", width: "48px" }}>이름</th>
                               {contextTh(dayBefore, "전날")}
                               {swapDateRange.map((date) => (
                                 <th key={date} style={{ padding: 0, minWidth: COL_W, width: COL_W }}>
-                                  <div style={{ padding: "5px 1px", textAlign: "center" }}>
+<div style={{ padding: "5px 1px", textAlign: "center" }}>
                                     <div style={{ fontSize: "11px", fontWeight: "700" }}>{formatMonthDay(date)}</div>
                                   </div>
                                 </th>
@@ -2698,7 +2696,7 @@ function App() {
               </button>
             </div>
 
-            {OFFICIAL_FILL_PROJECT[mySelection?.teamKey] && OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, mySelection?.name)) && (
+            {OFFICIAL_FILL_PROJECT[mySelection?.teamKey] && (OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, mySelection?.name)) || isOfficialFillEligible(mySelection?.teamKey)) && (
               <>
                 <label className="label" style={{ marginTop: 14 }}>운용 충당 반영 (시험 중 · 나만 보여요)</label>
                 <div className="help-text" style={{ margin: "0 0 6px" }}>휴가앱 충당 현황에서 저장한 충당 교번을 이 폰에 반영해요. 끄면 바로 원래 교번으로 돌아가요.</div>
@@ -3210,6 +3208,8 @@ async function fetchFsDoc_(projectId, path) {
 }
 // 이번 달·다음 달 충당표를 읽어서 OFFICIAL_FILL_에 채워요. 반영 대상이 아니면 비워요.
 const LS_OFFICIAL_FILL_OFF = "gyobeon_official_fill_off"; // 설정에서 "운용 충당 반영 끄기"(되돌리기) - 이 폰만
+// 충당 반영 대상인지 (전체 공개 또는 시험 참여자 명단) - 마지막으로 불러왔을 때 기준
+function isOfficialFillEligible(teamKey) { try { return localStorage.getItem("gyobeon_fill_eligible_" + teamKey) === "1"; } catch { return false; } }
 function isOfficialFillOff() { try { return localStorage.getItem(LS_OFFICIAL_FILL_OFF) === "1"; } catch { return false; } }
 // 한 소속의 전월·이번 달·다음 달 충당표 읽기
 async function loadTeamFills_(cfg, errors) {
@@ -3236,15 +3236,19 @@ async function loadOfficialFills(teamKey, myName) {
   const cfg = OFFICIAL_FILL_PROJECT[teamKey];
   if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; return { enabled: false }; }
   const errors = [];
-  const preview = OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, myName));
+  const globalPreview = OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, myName));
   // 미리보기(권재림)는 다른 소속 충당표도 같이 읽어요 (그 소속은 아직 공개 전이어도)
-  if (preview) {
+  if (globalPreview) {
     const others = Object.keys(OFFICIAL_FILL_PROJECT).filter((k) => k !== teamKey);
     const res = await Promise.all(others.map((k) => loadTeamFills_(OFFICIAL_FILL_PROJECT[k], errors).catch((e) => { errors.push(k + ": " + (e && e.message ? e.message : e)); return null; })));
     others.forEach((k, i) => { OFFICIAL_FILL_BY_TEAM[k] = res[i] ? res[i].map : {}; });
   }
   const conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch((e) => { errors.push("설정: " + (e && e.message ? e.message : e)); return null; });
   const published = !!(conf && conf.published);
+  // 소속별 시험 참여자 명단 (예: 문양 운용 + 관리자) - 휴가앱이 충당 설정 문서에 적어둬요
+  const teamPreview = Array.isArray(conf && conf.previewNames) && conf.previewNames.some((n) => samePersonName(n, myName));
+  const preview = globalPreview || teamPreview;
+  try { localStorage.setItem("gyobeon_fill_eligible_" + teamKey, preview || published ? "1" : ""); } catch (_) {}
   if (!published && !preview) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM[teamKey] = {}; return { enabled: false, reason: "반영 대상 아님", errors }; }
   const { map, docs } = await loadTeamFills_(cfg, errors);
   OFFICIAL_FILL_ = map;
