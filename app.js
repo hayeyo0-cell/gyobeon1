@@ -2225,13 +2225,16 @@ function App() {
                           const isToday = browseDate === getKoreaToday();
                           const currentCellKey = getOverrideKey(item.teamKey, item.name);
                           const cellColor = overrides[currentCellKey]?.color || item.customColor || "";
-                          const customStyle = cellColor ? { backgroundColor: cellColor, backgroundImage: "none" } : undefined;
+                          // 🏖️ 그날 휴가자 (운용 충당표 기준) - 칸을 흐리게, 교번엔 줄, 아래에 휴가 종류
+                          const vacType = !item.substitutedFrom && item.name ? getOfficialVac(item.teamKey || viewTeam, item.name, browseDate) : null;
+                          const customStyle = vacType ? { backgroundColor: "#eef0f3", backgroundImage: "none" } : cellColor ? { backgroundColor: cellColor, backgroundImage: "none" } : undefined;
                           
                           return (
                             <div key={`${item.teamKey}-${item.name}-${idx}`} className={`all-cell-real ${isMine ? "cell-my" : ""} ${isMine && isToday ? "cell-my-today" : ""}`} style={customStyle} onClick={() => handleAllCellTap(item)}>
-                              <div className="all-code">{showCode(item.teamKey || viewTeam, browseDate, item.code) || "-"}</div>
-                              <div className="all-name">
+                              <div className="all-code" style={vacType ? { color: "#9aa1a9", textDecoration: "line-through" } : undefined}>{showCode(item.teamKey || viewTeam, browseDate, item.code) || "-"}</div>
+                              <div className="all-name" style={vacType ? { color: "#6b7280" } : undefined}>
                                   {item.displayName || item.name || "-"}
+                                  {vacType && <div style={{ fontSize: '9px', fontWeight: 800, color: "#0F6E56", whiteSpace: "nowrap" }}>🏖️{vacType}</div>}
                                   {item.swappedFrom && <div style={{ fontSize: '9px', fontWeight: 800, color: "#7c3aed" }}>🔁교번변경</div>}
                                   {item.substitutedFrom && <div style={{ fontSize: '9px', fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄" : "📢"}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>}
                                   {searchQuery && (
@@ -2712,7 +2715,7 @@ function App() {
                   <button className="modal-btn" style={{ flex: 1, height: 38, margin: 0, fontSize: 13, background: officialFillOff ? undefined : "#e8f6ef", color: officialFillOff ? undefined : "#0f6e56", fontWeight: 800 }} onClick={() => {
                     const next = !officialFillOff;
                     try { if (next) localStorage.setItem(LS_OFFICIAL_FILL_OFF, "1"); else localStorage.removeItem(LS_OFFICIAL_FILL_OFF); } catch (_) {}
-                    if (next) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; }
+                    if (next) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; OFFICIAL_VAC_BY_TEAM = {}; }
                     setOfficialFillOffState(next);
                     setOfficialFillVer((v) => v + 1);
                     setOfficialFillReload((v) => v + 1);
@@ -3194,7 +3197,15 @@ const OFFICIAL_FILL_PREVIEW_NAMES = ["권재림"];
 let OFFICIAL_FILL_ = {}; // 내 소속 충당표 { "2026-12-03": { "홍길동": { fill, label } } }
 let OFFICIAL_FILL_BY_TEAM = {};
 // "대기 확정" - 교번은 원래 대기 그대로지만, 실제로 대기 근무를 선다는 알림(팝업)용 { "2026-12-09": { "이세학": { label: "대2" } } }
-let OFFICIAL_STANDBY_ = {}; // 소속별 충당표 { ks: {...}, my: {...} } - 미리보기(권재림)는 다른 소속도 읽어서 전체·DIA에서 볼 수 있어요
+let OFFICIAL_STANDBY_ = {};
+// 그날 휴가자 { ks: { "2026-12-09": { "이희수": "연차" } } } - 전체 화면에서 휴가자 칸을 흐리게 보여줘요
+let OFFICIAL_VAC_BY_TEAM = {};
+function getOfficialVac(teamKey, name, dateStr) {
+  const day = (OFFICIAL_VAC_BY_TEAM[teamKey] || {})[dateStr];
+  if (!day) return null;
+  const key = Object.keys(day).find((k) => samePersonName(k, name));
+  return key ? day[key] : null;
+} // 소속별 충당표 { ks: {...}, my: {...} } - 미리보기(권재림)는 다른 소속도 읽어서 전체·DIA에서 볼 수 있어요
 const OFFICIAL_FILL_SKIP = ["", "대기", "대기휴무", "又"];
 function fsValue_(v) {
   if (!v || typeof v !== "object") return v;
@@ -3229,6 +3240,7 @@ async function loadTeamFills_(cfg, errors) {
   const docs = await Promise.all(months.map((ym) => fetchFsDoc_(cfg.projectId, `fill_assignments/${cfg.branch}_${ym}`).catch((e) => { errors.push(ym + ": " + (e && e.message ? e.message : e)); return null; })));
   const map = {};
   const standby = {};
+  const vacs = {};
   docs.forEach((doc) => {
     Object.entries((doc && doc.days) || {}).forEach(([date, day]) => {
       const rows = (day && day.rows) || {};
@@ -3243,6 +3255,13 @@ async function loadTeamFills_(cfg, errors) {
         if (!name || OFFICIAL_FILL_SKIP.includes(fill)) return;
         if (!map[date]) map[date] = {};
         map[date][name] = { fill, label: String(r.label || r.code || "").trim() };
+      });
+      // 그날 휴가자 (휴가앱이 충당 저장할 때 같이 적어둬요)
+      Object.entries((day && day.vacs) || {}).forEach(([nm, v]) => {
+        const t = String((v && v.type) || "").trim();
+        if (!nm || !t) return;
+        if (!vacs[date]) vacs[date] = {};
+        vacs[date][nm] = t;
       });
       // 🔄 운용이 입력한 그날 교번변경 (두 사람 맞바꾸기 / 한 사람 변경) - 충당이 있으면 충당이 우선
       const changes = Array.isArray(day && day.changes) ? day.changes : [];
@@ -3260,18 +3279,18 @@ async function loadTeamFills_(cfg, errors) {
       });
     });
   });
-  return { map, standby, docs: docs.filter(Boolean).length };
+  return { map, standby, vacs, docs: docs.filter(Boolean).length };
 }
 async function loadOfficialFills(teamKey, myName) {
   const cfg = OFFICIAL_FILL_PROJECT[teamKey];
-  if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; OFFICIAL_STANDBY_ = {}; return { enabled: false }; }
+  if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; OFFICIAL_STANDBY_ = {}; OFFICIAL_VAC_BY_TEAM = {}; return { enabled: false }; }
   const errors = [];
   const globalPreview = OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, myName));
   // 미리보기(권재림)는 다른 소속 충당표도 같이 읽어요 (그 소속은 아직 공개 전이어도)
   if (globalPreview) {
     const others = Object.keys(OFFICIAL_FILL_PROJECT).filter((k) => k !== teamKey);
     const res = await Promise.all(others.map((k) => loadTeamFills_(OFFICIAL_FILL_PROJECT[k], errors).catch((e) => { errors.push(k + ": " + (e && e.message ? e.message : e)); return null; })));
-    others.forEach((k, i) => { OFFICIAL_FILL_BY_TEAM[k] = res[i] ? res[i].map : {}; });
+    others.forEach((k, i) => { OFFICIAL_FILL_BY_TEAM[k] = res[i] ? res[i].map : {}; OFFICIAL_VAC_BY_TEAM[k] = res[i] ? res[i].vacs : {}; });
   }
   const conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch((e) => { errors.push("설정: " + (e && e.message ? e.message : e)); return null; });
   const published = !!(conf && conf.published);
@@ -3279,9 +3298,10 @@ async function loadOfficialFills(teamKey, myName) {
   const teamPreview = Array.isArray(conf && conf.previewNames) && conf.previewNames.some((n) => samePersonName(n, myName));
   const preview = globalPreview || teamPreview;
   try { localStorage.setItem("gyobeon_fill_eligible_" + teamKey, preview || published ? "1" : ""); } catch (_) {}
-  if (!published && !preview) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM[teamKey] = {}; return { enabled: false, reason: "반영 대상 아님", errors }; }
-  const { map, standby, docs } = await loadTeamFills_(cfg, errors);
+  if (!published && !preview) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM[teamKey] = {}; OFFICIAL_VAC_BY_TEAM[teamKey] = {}; return { enabled: false, reason: "반영 대상 아님", errors }; }
+  const { map, standby, vacs, docs } = await loadTeamFills_(cfg, errors);
   OFFICIAL_FILL_ = map;
+  OFFICIAL_VAC_BY_TEAM[teamKey] = vacs || {};
   OFFICIAL_STANDBY_ = standby;
   OFFICIAL_FILL_BY_TEAM[teamKey] = map;
   return { enabled: true, published, days: Object.keys(map).length, docs, errors };
