@@ -765,8 +765,12 @@ function App() {
     const myName = String(mySelection?.name || "").trim();
     if (!teamKey || !myName || !OFFICIAL_FILL_PROJECT[teamKey]) return;
     let alive = true;
-    const run = () => {
-      loadOfficialFills(teamKey, myName).then((res) => {
+    let lastRun = 0;
+    const run = (force) => {
+      // 앱으로 돌아올 때는 1분에 한 번만 다시 읽어요 (잠깐 다른 앱 갔다 오는 걸 반복해도 읽기가 쌓이지 않게)
+      if (!force && Date.now() - lastRun < 60 * 1000) return;
+      lastRun = Date.now();
+      loadOfficialFills(teamKey, myName, force).then((res) => {
         if (!alive) return;
         setOfficialFillVer((v) => v + 1);
         const hhmm = new Date().toTimeString().slice(0, 5);
@@ -794,8 +798,8 @@ function App() {
         if (!sig) { try { localStorage.setItem(seenKey, ""); } catch (_) {} }
       }).catch((err) => { console.warn("운용 충당표 불러오기 실패:", err); if (alive) setOfficialFillStatus("❌ 불러오기 실패: " + (err && err.message ? err.message : err)); });
     };
-    run();
-    const onVis = () => { if (document.visibilityState === "visible") run(); };
+    run(officialFillReload > 0);
+    const onVis = () => { if (document.visibilityState === "visible") run(false); };
     document.addEventListener("visibilitychange", onVis);
     return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
   }, [mySelection?.teamKey, mySelection?.name, officialFillReload]);
@@ -867,7 +871,6 @@ function App() {
   const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem(LS_DARK_MODE) === 'true');
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [swipeTransition, setSwipeTransition] = useState("");
-
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
 
@@ -3281,7 +3284,7 @@ async function loadTeamFills_(cfg, errors) {
   });
   return { map, standby, vacs, docs: docs.filter(Boolean).length };
 }
-async function loadOfficialFills(teamKey, myName) {
+async function loadOfficialFills(teamKey, myName, force) {
   const cfg = OFFICIAL_FILL_PROJECT[teamKey];
   if (!cfg || isOfficialFillOff()) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; OFFICIAL_STANDBY_ = {}; OFFICIAL_VAC_BY_TEAM = {}; return { enabled: false }; }
   const errors = [];
@@ -3292,7 +3295,14 @@ async function loadOfficialFills(teamKey, myName) {
     const res = await Promise.all(others.map((k) => loadTeamFills_(OFFICIAL_FILL_PROJECT[k], errors).catch((e) => { errors.push(k + ": " + (e && e.message ? e.message : e)); return null; })));
     others.forEach((k, i) => { OFFICIAL_FILL_BY_TEAM[k] = res[i] ? res[i].map : {}; OFFICIAL_VAC_BY_TEAM[k] = res[i] ? res[i].vacs : {}; });
   }
-  const conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch((e) => { errors.push("설정: " + (e && e.message ? e.message : e)); return null; });
+  // 충당 설정(공개 여부·시험 명단)은 거의 안 바뀌어서 30분 동안 폰에 저장해 두고 써요 (읽기 절약). 새로고침하면 바로 다시 읽어요
+  const confKey = "gyobeon_fill_conf_" + teamKey;
+  let conf = null;
+  try { const c = JSON.parse(localStorage.getItem(confKey) || "null"); if (!force && c && Date.now() - c.at < 30 * 60 * 1000) conf = c.conf; } catch (_) {}
+  if (!conf) {
+    conf = await fetchFsDoc_(cfg.projectId, "fill_assignments/_config").catch((e) => { errors.push("설정: " + (e && e.message ? e.message : e)); return null; });
+    if (conf) { try { localStorage.setItem(confKey, JSON.stringify({ at: Date.now(), conf: { published: !!conf.published, previewNames: Array.isArray(conf.previewNames) ? conf.previewNames : [] } })); } catch (_) {} }
+  }
   const published = !!(conf && conf.published);
   // 소속별 시험 참여자 명단 (예: 문양 운용 + 관리자) - 휴가앱이 충당 설정 문서에 적어둬요
   const teamPreview = Array.isArray(conf && conf.previewNames) && conf.previewNames.some((n) => samePersonName(n, myName));
@@ -3480,3 +3490,4 @@ function getPersonGyobunForDate(data, remoteRoster, teamKey, name, dateStr, over
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(<App />);
+
