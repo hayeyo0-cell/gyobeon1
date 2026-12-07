@@ -253,7 +253,7 @@ function findPathImage(team, dateStr, code) {
 
 function getGyobunOrder(team) { return team?.gyobun?.length ? team.gyobun : DEFAULT_GYOBUN; }
 function getDiaOrder(team) { return team?.diaOrder?.length ? team.diaOrder : getGyobunOrder(team); }
-function normalizeToFixedCode(team, code) { const fixedCodes = getGyobunOrder(team); return fixedCodes.find((item) => normalizeCodeKey(item) === normalizeCodeKey(code)) || code || ""; }
+function normalizeToFixedCode(team, code) { const fixedCodes = getGyobunOrder(team); const find = (c) => fixedCodes.find((item) => normalizeCodeKey(item) === normalizeCodeKey(c)); return find(code) || find(aliasKsCodeStr_(String(code || ""))) || code || ""; } // 경산 대4(예전 이름)로 적혀 있어도 대6으로 찾아요
 function shiftCodeByDays(team, baseCode, dayOffset) { const order = getGyobunOrder(team); const baseIdx = order.findIndex((code) => normalizeCodeKey(code) === normalizeCodeKey(baseCode)); if (baseIdx < 0) return baseCode || ""; return order[positiveMod(baseIdx + dayOffset, order.length)] || baseCode || ""; }
 function getAllGridLayout(count) { if (count >= 49) return { cols: 6, className: "density-6" }; if (count >= 36) return { cols: 5, className: "density-5" }; return { cols: 4, className: "density-4" }; }
 function createTeamBucket(teamKey) { return { key: teamKey, label: TEAM_LABELS[teamKey], names: [], gyobun: [], diaOrder: [], people: [], info: { totalCount: 0, baseDate: null, baseCode: null, baseName: null, raw: [] }, worktimes: { nor: {}, sat: {}, hol: {} }, paths: { nor: {}, sat: {}, hol: {}, nor_sat: {}, nor_hol: {}, sat_hol: {}, sat_nor: {}, hol_nor: {}, hol_sat: {} }, trainData: {} }; }
@@ -319,14 +319,26 @@ function parseZipToData(parsedFiles) {
         } 
     }
   });
-  return result;
+  return applyKsCodeAlias(result);
 }
+
+// 경산 야간대기 이름 맞추기 - ZIP 자료에는 "대4"로 들어 있지만 운용·스프레드시트에서는 "대6"으로 써요.
+// ZIP은 그대로 두고, 읽을 때 경산 자료의 대4 → 대6, 대4~ → 대6~ 로 바꿔서 써요 (경로 사진 이름 포함).
+const KS_CODE_ALIAS_RE_ = /^대4(~?)(\.(png|jpe?g))?$/i;
+function aliasKsCodeStr_(v) { return typeof v === "string" && KS_CODE_ALIAS_RE_.test(v.trim()) ? v.trim().replace(/^대4/, "대6") : v; }
+function aliasKsDeep_(v) {
+  if (typeof v === "string") return aliasKsCodeStr_(v);
+  if (Array.isArray(v)) return v.map(aliasKsDeep_);
+  if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) { const o = {}; Object.keys(v).forEach((k) => { o[aliasKsCodeStr_(k)] = aliasKsDeep_(v[k]); }); return o; }
+  return v;
+}
+function applyKsCodeAlias(data) { if (!data || !data.ks) return data; return { ...data, ks: aliasKsDeep_(data.ks) }; }
 
 function loadOverrides() { try { return JSON.parse(localStorage.getItem("gyobeon_overrides") || "{}"); } catch { return {}; } }
 function saveOverrides(value) { localStorage.setItem("gyobeon_overrides", JSON.stringify(value)); }
 function cleanupNameOverrides() { try { const raw = localStorage.getItem("gyobeon_overrides"); if (!raw) return; const data = JSON.parse(raw); let changed = false; Object.keys(data).forEach((key) => { const item = data[key]; if (item && typeof item === "object" && "name" in item) { delete item.name; changed = true; } }); if (changed) localStorage.setItem("gyobeon_overrides", JSON.stringify(data)); } catch (err) {} }
 
-function loadMySelection() { try { const raw = JSON.parse(localStorage.getItem("gyobeon_my_selection") || "null"); if (!raw) return null; return { teamKey: raw.teamKey || "ks", name: raw.name || "", code: raw.code || "", anchorDate: raw.anchorDate || getKoreaToday() }; } catch { return null; } }
+function loadMySelection() { try { const raw = JSON.parse(localStorage.getItem("gyobeon_my_selection") || "null"); if (!raw) return null; return { teamKey: raw.teamKey || "ks", name: raw.name || "", code: (raw.teamKey || "ks") === "ks" ? aliasKsCodeStr_(raw.code || "") : raw.code || "", anchorDate: raw.anchorDate || getKoreaToday() }; } catch { return null; } }
 function saveMySelection(value) { const next = { teamKey: value?.teamKey || "ks", name: value?.name || "", code: value?.code || "", anchorDate: value?.anchorDate || getKoreaToday() }; localStorage.setItem("gyobeon_my_selection", JSON.stringify(next)); }
 function clearMySelection() { localStorage.removeItem("gyobeon_my_selection"); }
 
@@ -871,6 +883,7 @@ function App() {
   const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem(LS_DARK_MODE) === 'true');
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [swipeTransition, setSwipeTransition] = useState("");
+
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
 
@@ -1140,7 +1153,7 @@ function App() {
         try {
           parsedSaved = await loadParsedData();
           if (!cancelled && parsedSaved?.data) {
-            setData(parsedSaved.data);
+            setData(applyKsCodeAlias(parsedSaved.data));
             setInitialRemoteChecked(false);
             setPostSetupRemoteCheckNeeded(true);
           }
@@ -3490,4 +3503,3 @@ function getPersonGyobunForDate(data, remoteRoster, teamKey, name, dateStr, over
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(<App />);
-
