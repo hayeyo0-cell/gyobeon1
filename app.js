@@ -3272,7 +3272,9 @@ async function loadTeamFills_(cfg, errors) {
         if (!map[date]) map[date] = {};
         // 🌙 전날 야간을 이어서 하는 사람 (예: 어제 대3이 21d 충당 → 오늘 21~) - 휴가앱이 carry에 어제 교번을 적어줘요
         //    예전 기록은 "야_" 줄이면 21~ → 21d로 짐작해요
-        const carry = String((r && r.carry) || "").trim() || (String(rowKey).indexOf("야_") === 0 && /~$/.test(fill) ? fill.slice(0, -1) + "d" : "");
+        // 대6~처럼 야간대기 비번이 어제 충당한 야간을 이어서 하는 줄(자동 줄, 27~ 같은 비번 교번)도 같은 경우예요
+        const autoNightCarry = String(rowKey).indexOf("야_") === 0 || r && r.auto && /~$/.test(String(r.label || r.code || "").trim());
+        const carry = String((r && r.carry) || "").trim() || (autoNightCarry && /^\d+~$/.test(fill) ? fill.slice(0, -1) + "d" : "");
         map[date][name] = { fill, label: String(r.label || r.code || "").trim(), ...(carry ? { carry } : {}) };
       });
       // 그날 휴가자 (휴가앱이 충당 저장할 때 같이 적어둬요)
