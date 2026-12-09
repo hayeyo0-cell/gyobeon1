@@ -867,9 +867,10 @@ function App() {
     });
   }, [swapNameA, swapNameB, swapStartDate, swapEndDate]);
 
-  // 확정된 교번변경 목록 - 끝난 지 7일 지난 건 자동으로 정리해요
+  // 확정된 교번변경 - 기록은 끝난 지 60일까지 남겨서 지난 날짜도 바뀐 교번으로 보여요 (그 뒤 자동 정리)
+  //   위쪽 "확정된 교번변경" 목록에는 끝난 날이 지나면 안 보여요
   const [confirmedSwaps, setConfirmedSwapsState] = useState(() => {
-    const limit = addDays(getKoreaToday(), -7);
+    const limit = addDays(getKoreaToday(), -60);
     const kept = CONFIRMED_SWAPS_.filter((sw) => String(sw.end || "") >= limit);
     if (kept.length !== CONFIRMED_SWAPS_.length) { CONFIRMED_SWAPS_ = kept; saveConfirmedSwaps(kept); }
     return kept;
@@ -2460,10 +2461,10 @@ function App() {
             )}
             {activeTab === "swap" && (
               <div className="tab-page" style={{ padding: "12px" }}>
-                {confirmedSwaps.length > 0 && (
+                {confirmedSwaps.some((sw) => String(sw.end || "") >= todayStr) && (
                   <div style={{ background: "#f5f3ff", border: "1px solid #c4b5fd", borderRadius: "10px", padding: "10px 12px", marginBottom: "14px" }}>
                     <div style={{ fontWeight: 800, fontSize: "13px", color: "#5b21b6", marginBottom: "6px" }}>🔁 확정된 교번변경</div>
-                    {confirmedSwaps.map((sw) => {
+                    {confirmedSwaps.filter((sw) => String(sw.end || "") >= todayStr).map((sw) => {
                       const nm = (n) => overrides[getOverrideKey(sw.team, n)]?.alias || n;
                       const ended = sw.end < todayStr;
                       return (
