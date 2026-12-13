@@ -2683,7 +2683,7 @@ function App() {
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxHeight: "85vh", overflowY: "auto" }}>
             <div className="modal-title">📖 D교번 사용법</div>
             <div style={{ fontSize: 13, color: "#94a3b8", marginBottom: 12 }}>궁금한 질문을 누르면 답이 펼쳐져요.</div>
-            {GUIDE_ITEMS.map((item, idx) => {
+            {GUIDE_ITEMS.filter((item) => !item.teams || item.teams.includes(mySelection?.teamKey || selectedTeam || "ks")).map((item, idx) => {
               const open = guideOpenIdx === idx;
               return (
                 <div key={idx} style={{ border: `1px solid ${open ? "#2563eb" : (isDarkMode ? "#334155" : "#e2e8f0")}`, borderRadius: 12, marginBottom: 8, overflow: "hidden", background: open ? (isDarkMode ? "rgba(37,99,235,0.12)" : "#f4f7fb") : "transparent" }}>
@@ -3344,7 +3344,7 @@ const LS_PUSH_ON = "gyobeon_push_on";
 // 폰 푸시 알림 사용 여부 (끄려면 false - 그러면 교번앱을 열 때 팝업으로만 알려줘요)
 const PUSH_ENABLED = true;
 // 🔔 실사용 전환 때 true로 - 사용법에 "충당 알림" 항목이 보여요
-const PUSH_PUBLIC = false;
+const PUSH_PUBLIC = true; // 2026-12-13 경산 공개 (문양은 나중에 - 아래 사용법 항목 teams에 "my" 추가)
 const PUSH_BOTH_APPS_NOTE = "📌 휴가앱도 폰에 설치했다면 휴가앱 알림도 꼭 허용해 주세요. 꺼져 있으면 휴가앱을 열 때 교번앱 알림이 끊겨요.\n(폰 설정 → 애플리케이션 → 휴가앱 → 알림 → 허용)";
 const PUSH_SW_SCOPE = "./firebase-cloud-messaging-push-scope";
 // 서비스워커 파일 버전 - firebase-messaging-sw.js를 고치면 숫자를 올려요 (폰이 무조건 새 파일을 받게)
@@ -3476,7 +3476,7 @@ const GUIDE_ITEMS = [
   { q: "폰을 바꿔도 내 설정을 유지할 수 있어요?", a: ["**설정 → 데이터 백업 및 복구**에서 백업 파일을 저장해 두고, 새 폰에서 복구하면 돼요."] },
   { q: "\"최신 인원/교번 정보가 있습니다\"가 떠요.", a: ["교번표가 새로 바뀌었다는 알림이에요. **업데이트**를 누르면 최신 교번으로 반영돼요."] }
 ];
-if (PUSH_PUBLIC) GUIDE_ITEMS.push({ q: "충당 교번 알림은 어떻게 받아요?", a: ["**설정 → 🔔 폰 알림 받기**를 누르고 알림을 허용하면, 운용에서 내 충당 교번을 지정할 때 폰으로 알림이 와요.", "휴가앱과 교번앱은 같은 주소를 쓰는 앱이라, **휴가앱 알림도 꼭 허용**해야 해요. 꺼져 있으면 휴가앱을 열 때 교번앱 알림이 끊겨요.", "• 폰 **설정 → 애플리케이션 → 휴가앱 → 알림 → 허용**", "알림을 못 받았더라도 교번앱을 열면 팝업으로 다시 알려줘요."] });
+if (PUSH_PUBLIC) GUIDE_ITEMS.push({ teams: ["ks"], q: "충당 교번 알림은 어떻게 받아요?", a: ["**설정 → 🔔 폰 알림 받기**를 누르고 알림을 허용하면, 운용에서 내 충당 교번을 지정할 때 폰으로 알림이 와요.", "휴가앱과 교번앱은 같은 주소를 쓰는 앱이라, **휴가앱 알림도 꼭 허용**해야 해요. 꺼져 있으면 휴가앱을 열 때 교번앱 알림이 끊겨요.", "• 폰 **설정 → 애플리케이션 → 휴가앱 → 알림 → 허용**", "알림을 못 받았더라도 교번앱을 열면 팝업으로 다시 알려줘요."] });
 function renderGuideText(text) {
   return String(text).split(/(\*\*[^*]+\*\*)/).filter(Boolean).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i} style={{ color: "#2563eb" }}>{part.slice(2, -2)}</strong> : part);
 }
