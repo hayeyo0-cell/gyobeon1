@@ -2280,6 +2280,8 @@ function App() {
                       const isMine = viewTeam === (mySelection?.teamKey || selectedTeam) && (samePersonName(item.name, mySelection?.name));
                       const cellKey = getOverrideKey(item.teamKey, item.name);
                       const hasPhone = overrides[cellKey]?.phone;
+                      // 🏖️ 휴가·유고인 사람(대기 포함)은 전체 화면처럼 표시해요 - 대기 확정과 헷갈리지 않게
+                      const vacType = !item.substitutedFrom && !item.movedTo && item.name ? getOfficialVac(item.teamKey || viewTeam, item.name, browseDate) : null;
                       return (
                         <div key={`${idx}`} style={{ display: "flex", alignItems: "center", padding: "14px 20px", borderBottom: idx === diaList.length - 1 ? "none" : (isDarkMode ? "1px solid #334155" : "1px solid #c8d2e3"), background: isMine ? (isDarkMode ? "rgba(56, 189, 248, 0.25)" : "#d9e9ff") : "transparent", borderLeft: isMine ? (isDarkMode ? "4px solid #38bdf8" : "4px solid #3b82f6") : "4px solid transparent", cursor: "pointer" }}>
                           <div onClick={() => {
@@ -2288,11 +2290,11 @@ function App() {
                               openPathDialog(item, browseDate);
                             }
                           }} style={{ flex: 1, display: "flex", alignItems: "center", gap: "16px", fontSize: 18 }}>
-                            <div style={{ fontWeight: 900, width: 60, color: getDateBasedColor(browseDate), lineHeight: 1.15 }}>
+                            <div style={{ fontWeight: 900, width: 60, color: vacType ? "#9aa1a9" : getDateBasedColor(browseDate), textDecoration: vacType ? "line-through" : "none", lineHeight: 1.15 }}>
                               {showCode(item.teamKey || viewTeam, browseDate, item.code)}
                               {item.substitutedFrom && (item.carry && !item.changed ? <div style={{ fontSize: 11, fontWeight: 800, color: "#534AB7", whiteSpace: "nowrap" }}>🌙{item.carry} 연속</div> : <div style={{ fontSize: 11, fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄 " : ""}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>)}
                             </div>
-                            {item.movedTo ? <div style={{ fontWeight: 800, fontSize: 15, color: "#e08a20" }}>→ {item.movedTo} 충당</div> : <div style={{ fontWeight: 800 }}>{item.displayName || item.name}{item.swappedFrom && <div style={{ fontSize: 11, fontWeight: 800, color: "#7c3aed" }}>🔁 {item.swappedFrom}님과 교번변경</div>}</div>}
+                            {item.movedTo ? <div style={{ fontWeight: 800, fontSize: 15, color: "#e08a20" }}>→ {item.movedTo} 충당</div> : <div style={{ fontWeight: 800, color: vacType ? "#6b7280" : undefined }}>{item.displayName || item.name}{vacType && <div style={{ fontSize: 12, fontWeight: 800, color: "#0F6E56" }}>🏖️ {vacType}</div>}{item.swappedFrom && <div style={{ fontSize: 11, fontWeight: 800, color: "#7c3aed" }}>🔁 {item.swappedFrom}님과 교번변경</div>}</div>}
                           </div>
                           {hasPhone && (
                             <a href={`tel:${overrides[cellKey].phone}`} style={{ 
