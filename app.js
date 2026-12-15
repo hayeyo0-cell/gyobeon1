@@ -2728,20 +2728,7 @@ function App() {
 
             {OFFICIAL_FILL_PROJECT[mySelection?.teamKey] && (OFFICIAL_FILL_PREVIEW_NAMES.some((n) => samePersonName(n, mySelection?.name)) || isOfficialFillEligible(mySelection?.teamKey)) && (
               <>
-                <label className="label" style={{ marginTop: 14 }}>운용 충당 반영 (시험 중 · 나만 보여요)</label>
-                <div className="help-text" style={{ margin: "0 0 6px" }}>휴가앱 충당 현황에서 저장한 충당 교번을 이 폰에 반영해요. 끄면 바로 원래 교번으로 돌아가요.</div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button className="modal-btn" style={{ flex: 1, height: 38, margin: 0, fontSize: 13, background: officialFillOff ? undefined : "#e8f6ef", color: officialFillOff ? undefined : "#0f6e56", fontWeight: 800 }} onClick={() => {
-                    const next = !officialFillOff;
-                    try { if (next) localStorage.setItem(LS_OFFICIAL_FILL_OFF, "1"); else localStorage.removeItem(LS_OFFICIAL_FILL_OFF); } catch (_) {}
-                    if (next) { OFFICIAL_FILL_ = {}; OFFICIAL_FILL_BY_TEAM = {}; OFFICIAL_VAC_BY_TEAM = {}; }
-                    setOfficialFillOffState(next);
-                    setOfficialFillVer((v) => v + 1);
-                    setOfficialFillReload((v) => v + 1);
-                  }}>{officialFillOff ? "☑️ 꺼짐 (원래 교번)" : "✅ 켜짐 (충당 반영)"}</button>
-                  <button className="modal-btn" style={{ width: "auto", height: 38, padding: "0 12px", margin: 0, fontSize: 13 }} disabled={officialFillOff} onClick={() => setOfficialFillReload((v) => v + 1)}>🔄 다시 불러오기</button>
-                </div>
-                <div className="help-text" style={{ margin: "6px 0 0", fontSize: 12 }}>마지막 확인: {officialFillStatus || "아직 안 불러옴"}</div>
+                {PUSH_ENABLED && <label className="label" style={{ marginTop: 14 }}>충당 알림</label>}
                 {PUSH_ENABLED && <button className="modal-btn" style={{ width: "100%", height: 38, margin: "8px 0 0", fontSize: 13, fontWeight: 800, background: pushOn ? "#e8f6ef" : undefined, color: pushOn ? "#0f6e56" : undefined }} disabled={pushBusy} onClick={async () => {
                   setPushBusy(true);
                   try {
@@ -3250,7 +3237,9 @@ async function fetchFsDoc_(projectId, path) {
 const LS_OFFICIAL_FILL_OFF = "gyobeon_official_fill_off"; // 설정에서 "운용 충당 반영 끄기"(되돌리기) - 이 폰만
 // 충당 반영 대상인지 (전체 공개 또는 시험 참여자 명단) - 마지막으로 불러왔을 때 기준
 function isOfficialFillEligible(teamKey) { try { return localStorage.getItem("gyobeon_fill_eligible_" + teamKey) === "1"; } catch { return false; } }
-function isOfficialFillOff() { try { return localStorage.getItem(LS_OFFICIAL_FILL_OFF) === "1"; } catch { return false; } }
+// 충당 반영 끄기는 이제 미리보기(권재림)만 쓸 수 있어요 - 예전에 꺼 둔 사람도 다시 켜진 걸로 봐요
+// 충당 반영은 이제 항상 켜져 있어요 (끄기 메뉴 없음)
+function isOfficialFillOff() { return false; }
 // 한 소속의 전월·이번 달·다음 달 충당표 읽기
 async function loadTeamFills_(cfg, errors) {
   const today = getKoreaToday();
