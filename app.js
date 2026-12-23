@@ -2252,6 +2252,7 @@ function App() {
                               <div className="all-name" style={vacType ? { color: "#6b7280" } : undefined}>
                                   {item.displayName || item.name || "-"}
                                   {vacType && <div style={{ fontSize: '9px', fontWeight: 800, color: "#0F6E56", whiteSpace: "nowrap" }}>🏖️{vacType}</div>}
+                                  {!vacType && !item.substitutedFrom && getOfficialStandby(item.teamKey || viewTeam, item.name, browseDate) && <div style={{ fontSize: '9px', fontWeight: 800, color: "#0C447C", whiteSpace: "nowrap" }}>✅대기 확정</div>}
                                   {item.swappedFrom && <div style={{ fontSize: '9px', fontWeight: 800, color: "#7c3aed" }}>🔁교번변경</div>}
                                   {item.substitutedFrom && (item.carry && !item.changed ? <div style={{ fontSize: '9px', fontWeight: 800, color: "#534AB7", whiteSpace: "nowrap" }}>🌙{item.carry} 연속</div> : <div style={{ fontSize: '9px', fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄" : "📢"}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>)}
                                   {searchQuery && (
@@ -2294,7 +2295,7 @@ function App() {
                               {showCode(item.teamKey || viewTeam, browseDate, item.code)}
                               {item.substitutedFrom && (item.carry && !item.changed ? <div style={{ fontSize: 11, fontWeight: 800, color: "#534AB7", whiteSpace: "nowrap" }}>🌙{item.carry} 연속</div> : <div style={{ fontSize: 11, fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄 " : ""}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>)}
                             </div>
-                            {item.movedTo ? <div style={{ fontWeight: 800, fontSize: 15, color: "#e08a20" }}>→ {item.movedTo} 충당</div> : <div style={{ fontWeight: 800, color: vacType ? "#6b7280" : undefined }}>{item.displayName || item.name}{vacType && <div style={{ fontSize: 12, fontWeight: 800, color: "#0F6E56" }}>🏖️ {vacType}</div>}{item.swappedFrom && <div style={{ fontSize: 11, fontWeight: 800, color: "#7c3aed" }}>🔁 {item.swappedFrom}님과 교번변경</div>}</div>}
+                            {item.movedTo ? <div style={{ fontWeight: 800, fontSize: 15, color: "#e08a20" }}>→ {item.movedTo} 충당</div> : <div style={{ fontWeight: 800, color: vacType ? "#6b7280" : undefined }}>{item.displayName || item.name}{vacType && <div style={{ fontSize: 12, fontWeight: 800, color: "#0F6E56" }}>🏖️ {vacType}</div>}{!vacType && !item.substitutedFrom && !item.movedTo && getOfficialStandby(item.teamKey || viewTeam, item.name, browseDate) && <div style={{ fontSize: 12, fontWeight: 800, color: "#0C447C" }}>✅ 대기 확정</div>}{item.swappedFrom && <div style={{ fontSize: 11, fontWeight: 800, color: "#7c3aed" }}>🔁 {item.swappedFrom}님과 교번변경</div>}</div>}
                           </div>
                           {hasPhone && (
                             <a href={`tel:${overrides[cellKey].phone}`} style={{ 
@@ -3204,6 +3205,15 @@ let OFFICIAL_FILL_ = {}; // 내 소속 충당표 { "2026-12-03": { "홍길동": 
 let OFFICIAL_FILL_BY_TEAM = {};
 // "대기 확정" - 교번은 원래 대기 그대로지만, 실제로 대기 근무를 선다는 알림(팝업)용 { "2026-12-09": { "이세학": { label: "대2" } } }
 let OFFICIAL_STANDBY_ = {};
+let OFFICIAL_STANDBY_TEAM_ = "";
+// ✅ 운용이 "대기 확정"으로 저장한 대기인지 (그날 실제로 대기 근무)
+function getOfficialStandby(teamKey, name, dateStr) {
+  if (!name || teamKey !== OFFICIAL_STANDBY_TEAM_) return null;
+  const day = OFFICIAL_STANDBY_[dateStr];
+  if (!day) return null;
+  const key = Object.keys(day).find((k) => samePersonName(k, name));
+  return key ? day[key] : null;
+}
 // 그날 휴가자 { ks: { "2026-12-09": { "이희수": "연차" } } } - 전체 화면에서 휴가자 칸을 흐리게 보여줘요
 let OFFICIAL_VAC_BY_TEAM = {};
 function getOfficialVac(teamKey, name, dateStr) {
@@ -3323,6 +3333,7 @@ async function loadOfficialFills(teamKey, myName, force) {
   OFFICIAL_FILL_ = map;
   OFFICIAL_VAC_BY_TEAM[teamKey] = vacs || {};
   OFFICIAL_STANDBY_ = standby;
+  OFFICIAL_STANDBY_TEAM_ = teamKey;
   OFFICIAL_FILL_BY_TEAM[teamKey] = map;
   return { enabled: true, published, days: Object.keys(map).length, docs, errors };
 }
