@@ -338,8 +338,8 @@ function loadOverrides() { try { return JSON.parse(localStorage.getItem("gyobeon
 function saveOverrides(value) { localStorage.setItem("gyobeon_overrides", JSON.stringify(value)); }
 function cleanupNameOverrides() { try { const raw = localStorage.getItem("gyobeon_overrides"); if (!raw) return; const data = JSON.parse(raw); let changed = false; Object.keys(data).forEach((key) => { const item = data[key]; if (item && typeof item === "object" && "name" in item) { delete item.name; changed = true; } }); if (changed) localStorage.setItem("gyobeon_overrides", JSON.stringify(data)); } catch (err) {} }
 
-function loadMySelection() { try { const raw = JSON.parse(localStorage.getItem("gyobeon_my_selection") || "null"); if (!raw) return null; return { teamKey: raw.teamKey || "ks", name: raw.name || "", code: (raw.teamKey || "ks") === "ks" ? aliasKsCodeStr_(raw.code || "") : raw.code || "", anchorDate: raw.anchorDate || getKoreaToday() }; } catch { return null; } }
-function saveMySelection(value) { const next = { teamKey: value?.teamKey || "ks", name: value?.name || "", code: value?.code || "", anchorDate: value?.anchorDate || getKoreaToday() }; localStorage.setItem("gyobeon_my_selection", JSON.stringify(next)); }
+function loadMySelection() { try { const raw = JSON.parse(localStorage.getItem("gyobeon_my_selection") || "null"); if (!raw) return null; return { teamKey: raw.teamKey || "ks", name: raw.name || "", code: (raw.teamKey || "ks") === "ks" ? aliasKsCodeStr_(raw.code || "") : raw.code || "", anchorDate: raw.anchorDate || getKoreaToday(), ...(raw.rosterSeen ? { rosterSeen: true } : {}), ...(raw.seatNotice ? { seatNotice: raw.seatNotice } : {}) }; } catch { return null; } }
+function saveMySelection(value) { const next = { teamKey: value?.teamKey || "ks", name: value?.name || "", code: value?.code || "", anchorDate: value?.anchorDate || getKoreaToday(), ...(value?.rosterSeen ? { rosterSeen: true } : {}), ...(value?.seatNotice ? { seatNotice: value.seatNotice } : {}) }; localStorage.setItem("gyobeon_my_selection", JSON.stringify(next)); }
 function clearMySelection() { localStorage.removeItem("gyobeon_my_selection"); }
 
 // 교번변경 탭 입력값(사람 A/B, 기간) - 앱을 종료했다 다시 열어도 유지되도록 저장해요.
@@ -597,7 +597,7 @@ function getMonthOptions(centerDateStr, range = 12) {
 function getDisplayMonthValue(dateStr) { return String(dateStr || "").slice(0, 7); }
 function getMonthStartDate(monthValue) { const [y, m] = String(monthValue || "").split("-").map(Number); if (!y || !m) return getKoreaToday(); return `${y}-${String(m).padStart(2, "0")}-01`; }
 function formatMonthDay(dateStr) { const d = parseLocalDate(dateStr); return `${d.getMonth() + 1}/${d.getDate()}`; }
-function splitWorktime(worktime) { const raw = String(worktime || "").trim(); if (!raw || raw === "----") return { startTime: "-", endTime: "-" }; const normalized = raw.replace(/\s+/g, ""); if (normalized.includes("-")) { const [start, end] = normalized.split("-"); return { startTime: start || "-", endTime: "" }; } return { startTime: raw, endTime: "" }; }
+function splitWorktime(worktime) { const raw = String(worktime || "").trim(); if (!raw || raw === "----") return { startTime: "-", endTime: "" }; const normalized = raw.replace(/\s+/g, ""); if (normalized.includes("-")) { const [start, end] = normalized.split("-"); return { startTime: start || "-", endTime: end ? `~${end}` : "" }; } return { startTime: raw, endTime: "" }; }
 
 // 교번변경 휴양시간 계산용 - "HH:MM-HH:MM" 형태의 근무시간 문자열을 자정 기준 분 단위로 변환해요.
 function parseHM_(str) {
@@ -752,6 +752,9 @@ function App() {
   const [teamAnchors, setTeamAnchors] = useState({ ks: { name: "", code: "", anchorDate: todayStr }, my: { name: "", code: "", anchorDate: todayStr }, wb: { name: "", code: "", anchorDate: todayStr }, as: { name: "", code: "", anchorDate: todayStr } });
   const [remoteBaseDate, setRemoteBaseDate] = useState(cachedShared?.baseDate || "");
   const [savingSharedConfig, setSavingSharedConfig] = useState(false);
+  // 📅 명단 변경 예약 상태 (서버) - { until: 적용일, frozenAt } 또는 null
+  const [rosterSchedule, setRosterSchedule] = useState(null);
+  const [scheduleDate, setScheduleDate] = useState(() => { const [y, m] = getKoreaToday().split("-").map(Number); const ny = m === 12 ? y + 1 : y; const nm = m === 12 ? 1 : m + 1; return `${ny}-${String(nm).padStart(2, "0")}-01`; });
   const [overrides, setOverrides] = useState({});
   // 🆕 알림을 켜둔 폰이면 앱을 열 때마다 조용히 다시 등록해요 (폰 알림 주소가 바뀌어도 자동으로 맞춰져요)
   useEffect(() => {
@@ -1050,19 +1053,44 @@ function App() {
   useEffect(() => { const nextMonth = getDisplayMonthValue(groupBaseDate); if (groupMonth !== nextMonth) { setGroupMonth(nextMonth); } }, [groupBaseDate, groupMonth]);
   useEffect(() => { showSearchRef.current = showSearch; }, [showSearch]);
 
+  // 명단(시트)에 맞춰 내 교번을 자동으로 맞춰요. 명단은 "명단 변경 예약"으로 적용일에 바뀌니까, 바뀌는 그날 자동으로 따라가요.
+  // - 같은 소속 안에서 자리가 바뀌면: 새 자리 교번으로 + 홈 화면 안내
+  // - 다른 소속으로 옮겼으면: 새 소속·교번으로 + 안내 (한 번이라도 명단에 있었던 사람만)
+  // - 명단에 처음부터 없던 사람(견습기관사가 사수 교번으로 쓰는 경우 등)은 그대로 두고, 나중에 명단에 이름이 생기면 그 자리로 맞춰요
   function syncMySelectionFromRemote(nextRemoteRoster, nextDataOverride = null) {
     const currentTeamKey = mySelection?.teamKey || ""; const currentName = String(mySelection?.name || "").trim(); if (!currentTeamKey || !currentName) return;
-    const teamSource = nextDataOverride?.[currentTeamKey] || data?.[currentTeamKey] || effectiveData?.[currentTeamKey]; if (!teamSource) return;
-    
-    const remoteRow = findRemoteRowByName(currentTeamKey, currentName, nextRemoteRoster); 
+    let teamKey = currentTeamKey;
+    let remoteRow = findRemoteRowByName(currentTeamKey, currentName, nextRemoteRoster);
+    if (!remoteRow?.code && mySelection?.rosterSeen) {
+      const otherKey = TEAM_ORDER.find((k) => k !== currentTeamKey && findRemoteRowByName(k, currentName, nextRemoteRoster)?.code);
+      if (otherKey) { teamKey = otherKey; remoteRow = findRemoteRowByName(otherKey, currentName, nextRemoteRoster); }
+    }
     if (!remoteRow?.code) return;
+    const teamSource = nextDataOverride?.[teamKey] || data?.[teamKey] || effectiveData?.[teamKey]; if (!teamSource) return;
     
-    const nextAnchorDate = getResolvedBaseDate(currentTeamKey, teamSource, nextRemoteRoster); 
+    const nextAnchorDate = getResolvedBaseDate(teamKey, teamSource, nextRemoteRoster); 
     const nextCode = normalizeToFixedCode(teamSource, remoteRow.code);
+    const firstSeat = !mySelection?.rosterSeen;
+    const teamChanged = teamKey !== currentTeamKey;
     
-    if (mySelection?.code && normalizeToFixedCode(teamSource, mySelection.code) === nextCode) return; // 이미 최신이면 그냥 둠 (동일 값 재설정으로 인한 불필요한 리렌더 방지)
+    if (!teamChanged && mySelection?.code && normalizeToFixedCode(teamSource, mySelection.code) === nextCode) { // 이미 최신이면 그냥 둠 (동일 값 재설정으로 인한 불필요한 리렌더 방지)
+      if (firstSeat) setMySelection((prev) => ({ ...prev, rosterSeen: true }));
+      return;
+    }
+    const today_ = getKoreaToday();
+    const curTeamSource = nextDataOverride?.[currentTeamKey] || data?.[currentTeamKey] || effectiveData?.[currentTeamKey] || teamSource;
+    const fromToday = mySelection?.code ? normalizeToFixedCode(curTeamSource, getMyCodeForDate(curTeamSource, today_, mySelection)) : "";
+    const toToday = normalizeToFixedCode(teamSource, shiftCodeByDays(teamSource, nextCode, diffDays(nextAnchorDate || today_, today_)));
+    let notice = null;
+    if (teamChanged) notice = { kind: "team", fromTeam: currentTeamKey, toTeam: teamKey, from: fromToday, to: toToday };
+    else if (fromToday && toToday && normalizeCodeKey(fromToday) !== normalizeCodeKey(toToday)) notice = { kind: firstSeat ? "first" : "seat", from: fromToday, to: toToday };
 
-    setMySelection((prev) => ({ ...prev, teamKey: currentTeamKey, name: currentName, code: nextCode, anchorDate: nextAnchorDate || prev.anchorDate || getKoreaToday(), }));
+    setMySelection((prev) => ({ ...prev, teamKey, name: currentName, code: nextCode, anchorDate: nextAnchorDate || prev.anchorDate || today_, rosterSeen: true, ...(notice ? { seatNotice: notice } : {}) }));
+    if (teamChanged) {
+      setSelectedTeam(teamKey); setViewTeam(teamKey);
+      // 폰 알림을 켜둔 사람은 새 소속으로 알림 등록도 바꿔요
+      try { if (localStorage.getItem(LS_PUSH_ON) === "1" && window.Notification && Notification.permission === "granted") enablePushNotifications(teamKey, currentName).catch(() => {}); } catch (_) {}
+    }
   }
 
   // 🆕 안전장치 - "업데이트 알림" 팝업을 안 거치는 경우(이미 예전에 수락해서 시그니처가 같은 경우 등)에도,
@@ -1184,6 +1212,7 @@ function App() {
 
       if (cancelled) return;
 
+      if (sharedResult.status === 'fulfilled' && sharedResult.value) setRosterSchedule(sharedResult.value.rosterSchedule || null);
       if (sharedResult.status === 'fulfilled' && sharedResult.value?.baseDate) {
         const shared = sharedResult.value;
         saveCachedSharedConfig(shared);
@@ -1217,6 +1246,8 @@ function App() {
     checkRemoteAfterSetup(); return () => { cancelled = true; };
   }, [postSetupRemoteCheckNeeded, allowProfileEdit, effectiveData, initialRemoteChecked, showUpdatePopup]);
 
+  // 📅 관리자가 설정을 열면 명단 변경 예약 상태를 다시 확인해요
+  useEffect(() => { if (showSettings && isAdminUser) refreshRosterSchedule(); }, [showSettings, isAdminUser]);
   useEffect(() => { pathOpenRef.current = pathOpen; }, [pathOpen]);
   useEffect(() => { editOpenRef.current = editOpen; }, [editOpen]);
   useEffect(() => { showGroupAddRef.current = showGroupAdd; }, [showGroupAdd]);
@@ -1677,6 +1708,49 @@ function App() {
     }
   }
 
+  // 📅 명단 변경 예약 - 서버에 요청 (scheduleRoster / cancelRosterSchedule)
+  async function postRosterSchedule_(payload) {
+    const res = await fetch(ADMIN_SCRIPT_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
+    const json = await res.json();
+    if (!json?.ok) throw new Error(json?.error || "처리 실패");
+    return json;
+  }
+  async function refreshRosterSchedule() {
+    try { const json = await fetchJsonp({ mode: "config" }, 8000); setRosterSchedule(json?.rosterSchedule || null); } catch (_) {}
+  }
+  async function scheduleRosterChange() {
+    if (!isAdminUser) return alert("관리자만 예약할 수 있습니다.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(scheduleDate) || scheduleDate <= getKoreaToday()) return alert("적용일은 내일 이후로 골라주세요.");
+    const isChange = !!rosterSchedule;
+    const msg = isChange
+      ? `적용일을 ${scheduleDate}(으)로 바꿀까요?\n\n그 전까지는 처음 예약할 때 명단 그대로 보여요.`
+      : `${scheduleDate} 0시부터 새 명단을 적용할까요?\n\n• 지금 명단을 그대로 저장해두고, ${scheduleDate} 전까지는 이 명단으로 보여요.\n• 예약한 뒤에 "현재배정" 시트를 고치세요. (시트를 먼저 고쳤다면 취소하고 시트를 되돌린 뒤 예약하세요)\n• 교번앱과 휴가앱이 같은 명단을 써서 둘 다 같은 날 바뀌어요.`;
+    if (!window.confirm(msg)) return;
+    const adminKey = promptAdminPassword(); if (!adminKey) return;
+    try {
+      setSavingSharedConfig(true);
+      const json = await postRosterSchedule_({ action: "scheduleRoster", adminKey, applyDate: scheduleDate });
+      setRosterSchedule({ until: json.until, frozenAt: json.frozenAt });
+      alert(json.kept ? `적용일을 ${json.until}(으)로 바꿨어요.` : `예약했어요. 이제 "현재배정" 시트를 고쳐도 ${json.until} 전까지는 지금 명단으로 보여요.`);
+    } catch (e) { alert(`예약 실패: ${e.message || e}`); } finally { setSavingSharedConfig(false); }
+  }
+  async function endRosterSchedule(revert) {
+    if (!isAdminUser || !rosterSchedule) return;
+    const msg = revert
+      ? `예약을 취소하고 "현재배정" 시트를 예약할 때 명단으로 되돌릴까요?\n\n그동안 시트에 고친 내용은 사라져요.`
+      : `지금 바로 새 명단을 적용할까요?\n\n"현재배정" 시트에 고쳐둔 명단이 지금부터 모두에게 보여요.`;
+    if (!window.confirm(msg)) return;
+    const adminKey = promptAdminPassword(); if (!adminKey) return;
+    try {
+      setSavingSharedConfig(true);
+      await postRosterSchedule_({ action: "cancelRosterSchedule", adminKey, revert: !!revert });
+      setRosterSchedule(null);
+      localStorage.removeItem(LS_LAST_ACK_ROSTER_SIG);
+      try { const freshRoster = await fetchRemoteRosterJsonp(6000); acceptRemoteRoster(freshRoster, { nextDataOverride: data, syncMine: true }); } catch (_) {}
+      alert(revert ? "예약을 취소하고 시트를 되돌렸어요." : "지금부터 새 명단이 적용됐어요.");
+    } catch (e) { alert(`처리 실패: ${e.message || e}`); } finally { setSavingSharedConfig(false); }
+  }
+
   async function publishRoster() {
     if (!isAdminUser) return alert("관리자만 배포할 수 있습니다."); 
     const adminKey = promptAdminPassword(); 
@@ -2096,6 +2170,28 @@ function App() {
                   <button className="settings-btn" style={{ marginRight: 8 }} onClick={() => { setGuideOpenIdx(null); setShowGuide(true); }}>📖 사용법</button>
                   <button className="settings-btn" onClick={() => setShowSettings(true)}>설정</button>
                 </div>
+                {mySelection?.seatNotice && (() => {
+                  // 📢 명단이 바뀌어 내 교번을 자동으로 맞췄을 때 한 번 알려줘요 (확인 누르면 사라져요)
+                  const n = mySelection.seatNotice;
+                  const label = (k) => TEAM_LABELS[k] || k;
+                  const msg = n.kind === "team" ? <>🚚 소속이 바뀌었어요 (<b>{label(n.fromTeam)} → {label(n.toTeam)}</b>){n.to ? <> · 오늘 교번 <b>{n.to}</b></> : null}</>
+                    : n.kind === "first" ? <>📍 명단에서 내 자리를 찾아 교번을 맞췄어요 (오늘 기준 <b>{n.from} → {n.to}</b>)</>
+                    : <>🔄 명단에서 내 자리가 바뀌었어요 (오늘 기준 <b>{n.from} → {n.to}</b>)</>;
+                  return (
+                    <div style={{ margin: "4px 12px 10px", padding: "10px 12px", borderRadius: 12, background: "#E6F1FB", border: "1px solid #85B7EB", color: "#0C447C", fontSize: 13, fontWeight: 700, lineHeight: 1.5 }}>
+                      {msg}
+                      <div style={{ fontWeight: 600, fontSize: 12, marginTop: 2 }}>바뀐 명단에 맞춰 내 교번을 자동으로 바꿨어요</div>
+                      <button style={{ marginTop: 8, padding: "6px 14px", borderRadius: 8, border: "none", background: "#185FA5", color: "#fff", fontWeight: 800, fontSize: 13 }} onClick={() => setMySelection((prev) => { const { seatNotice, ...rest } = prev || {}; return rest; })}>확인</button>
+                    </div>
+                  );
+                })()}
+                {mySelection?.rosterSeen && mySelection?.name && hasRemoteRosterForTeam(mySelection.teamKey, remoteRoster) && !TEAM_ORDER.some((k) => findRemoteRowByName(k, mySelection.name, remoteRoster)) && (
+                  // 명단 어디에도 내 이름이 없어요 (퇴직·이동·이름 변경 등) - 지금은 원래 교번 그대로 보여줘요
+                  <div style={{ margin: "4px 12px 10px", padding: "10px 12px", borderRadius: 12, background: "#FAEEDA", border: "1px solid #EF9F27", color: "#633806", fontSize: 13, fontWeight: 700, lineHeight: 1.5 }}>
+                    명단에서 내 이름을 찾을 수 없어요 · 지금은 원래 교번 그대로 보여드려요
+                    <div><button style={{ marginTop: 8, padding: "6px 12px", borderRadius: 8, border: "none", background: "#BA7517", color: "#fff", fontWeight: 800, fontSize: 13 }} onClick={() => { setShowSettings(false); startReconfigureProfile(); }}>내 정보 다시 설정</button></div>
+                  </div>
+                )}
                 <div className="date-grid">
                   <div className="date-box">
                     <button className="date-btn" onClick={() => { const d = parseLocalDate(homeDate); d.setFullYear(d.getFullYear() + 1); setHomeDate(formatDate(d)); }}>+</button>
@@ -2795,6 +2891,26 @@ function App() {
                   <button className="modal-btn" onClick={publishRoster} disabled={savingSharedConfig}>{savingSharedConfig ? "처리중..." : "현재배정 배포"}</button>
                   <button className="modal-btn primary" onClick={saveSharedConfig} disabled={savingSharedConfig}>{savingSharedConfig ? "저장중..." : "공용 기준일 저장"}</button>
                 </div>
+                <label className="label" style={{ marginTop: 16 }}>📅 명단 변경 예약 (적용일)</label>
+                {rosterSchedule ? (
+                  <div style={{ padding: "10px 12px", borderRadius: 12, background: "#FAEEDA", border: "1px solid #EF9F27", color: "#633806", fontSize: 13, fontWeight: 700, lineHeight: 1.6, marginTop: 6 }}>
+                    🔒 {rosterSchedule.until} 0시부터 새 명단 적용 예약 중
+                    <div style={{ fontWeight: 600, fontSize: 12 }}>그 전까지는 예약할 때 명단으로 보여요 · "현재배정" 시트는 지금 고쳐도 돼요 (교번앱·휴가앱 모두)</div>
+                  </div>
+                ) : (
+                  <div className="help-text" style={{ marginTop: 4 }}>예약 없이 "현재배정" 시트를 고치면 <b>바로</b> 모두에게 반영돼요. 미리 고치려면 <b>먼저 예약</b>한 뒤 시트를 고치세요.</div>
+                )}
+                <input className="input" type="date" value={scheduleDate} min={getKoreaToday()} onChange={(e) => setScheduleDate(e.target.value)} style={{ marginTop: 8 }} />
+                <div className="modal-actions">
+                  <button className="modal-btn primary" onClick={scheduleRosterChange} disabled={savingSharedConfig}>{rosterSchedule ? "적용일 바꾸기" : "이 날짜로 예약"}</button>
+                  <button className="modal-btn" onClick={refreshRosterSchedule} disabled={savingSharedConfig}>상태 확인</button>
+                </div>
+                {rosterSchedule && (
+                  <div className="modal-actions">
+                    <button className="modal-btn" onClick={() => endRosterSchedule(false)} disabled={savingSharedConfig}>지금 바로 적용</button>
+                    <button className="modal-btn" style={{ color: "#c62828" }} onClick={() => endRosterSchedule(true)} disabled={savingSharedConfig}>예약 취소 (시트 되돌리기)</button>
+                  </div>
+                )}
                 <label className="label" style={{ marginTop: 16 }}>공용 ZIP 만들기 (모두에게 배포)</label>
                 <input type="file" accept=".zip" className="input" onChange={handleMakeSharedZip} />
                 <div className="help-text">ZIP을 고르면 10MB 조각과 목록 파일로 나눠줘요. 아래 파일을 모두 내려받아, 깃허브 교번앱 저장소의 <b>data</b> 폴더에 올려주세요. <b>gyobeon-data.json은 맨 마지막에</b> 올려주세요.</div>
