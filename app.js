@@ -2888,7 +2888,6 @@ function App() {
                 <label className="label">공용 기준일</label>
                 <input className="input" type="date" value={remoteBaseDate} onChange={(e) => setRemoteBaseDate(e.target.value)} />
                 <div className="modal-actions">
-                  <button className="modal-btn" onClick={publishRoster} disabled={savingSharedConfig}>{savingSharedConfig ? "처리중..." : "현재배정 배포"}</button>
                   <button className="modal-btn primary" onClick={saveSharedConfig} disabled={savingSharedConfig}>{savingSharedConfig ? "저장중..." : "공용 기준일 저장"}</button>
                 </div>
                 <label className="label" style={{ marginTop: 16 }}>📅 명단 변경 예약 (적용일)</label>
