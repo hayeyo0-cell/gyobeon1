@@ -2387,7 +2387,7 @@ function App() {
                               openPathDialog(item, browseDate);
                             }
                           }} style={{ flex: 1, display: "flex", alignItems: "center", gap: "16px", fontSize: 18 }}>
-                            <div style={{ fontWeight: 900, width: 60, color: vacType ? "#9aa1a9" : getDateBasedColor(browseDate), textDecoration: vacType ? "line-through" : "none", lineHeight: 1.15 }}>
+                            <div style={{ fontWeight: 900, width: 100, flexShrink: 0, color: vacType ? "#9aa1a9" : getDateBasedColor(browseDate), textDecoration: vacType ? "line-through" : "none", lineHeight: 1.15 }}>
                               {showCode(item.teamKey || viewTeam, browseDate, item.code)}
                               {item.substitutedFrom && (item.carry && !item.changed ? <div style={{ fontSize: 11, fontWeight: 800, color: "#534AB7", whiteSpace: "nowrap" }}>🌙 전일 {item.carry} 충당</div> : <div style={{ fontSize: 11, fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄 " : ""}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>)}
                             </div>
