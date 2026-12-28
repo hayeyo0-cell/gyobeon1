@@ -2386,10 +2386,10 @@ function App() {
                             if (nameTxt && nameTxt !== "-" && nameTxt !== "공백") {
                               openPathDialog(item, browseDate);
                             }
-                          }} style={{ flex: 1, display: "flex", alignItems: "center", gap: "16px", fontSize: 18 }}>
-                            <div style={{ fontWeight: 900, width: 100, flexShrink: 0, color: vacType ? "#9aa1a9" : getDateBasedColor(browseDate), textDecoration: vacType ? "line-through" : "none", lineHeight: 1.15 }}>
+                          }} style={{ flex: 1, display: "flex", alignItems: "center", gap: "10px", fontSize: 18 }}>
+                            <div style={{ fontWeight: 900, width: 82, flexShrink: 0, color: vacType ? "#9aa1a9" : getDateBasedColor(browseDate), textDecoration: vacType ? "line-through" : "none", lineHeight: 1.15 }}>
                               {showCode(item.teamKey || viewTeam, browseDate, item.code)}
-                              {item.substitutedFrom && (item.carry && !item.changed ? <div style={{ fontSize: 11, fontWeight: 800, color: "#534AB7", whiteSpace: "nowrap" }}>🌙 전일 {item.carry} 충당</div> : <div style={{ fontSize: 11, fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄 " : ""}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>)}
+                              {item.substitutedFrom && (item.carry && !item.changed ? <div style={{ fontSize: 10.5, fontWeight: 800, color: "#534AB7", whiteSpace: "nowrap", marginLeft: -3, letterSpacing: "-0.3px" }}>🌙전일 {item.carry} 충당</div> : <div style={{ fontSize: 11, fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄 " : ""}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>)}
                             </div>
                             {item.movedTo ? <div style={{ fontWeight: 800, fontSize: 15, color: "#e08a20" }}>→ {item.movedTo} 충당</div> : <div style={{ fontWeight: 800, color: vacType ? "#6b7280" : undefined }}>{item.displayName || item.name}{vacType && <div style={{ fontSize: 12, fontWeight: 800, color: "#0F6E56" }}>🏖️ {vacType}</div>}{!vacType && (!item.substitutedFrom || item.changed) && !item.movedTo && getOfficialStandby(item.teamKey || viewTeam, item.name, browseDate) && <div style={{ fontSize: 12, fontWeight: 800, color: "#0C447C" }}>✅ 대기 확정</div>}{item.swappedFrom && <div style={{ fontSize: 11, fontWeight: 800, color: "#7c3aed" }}>🔁 {item.swappedFrom}님과 교번변경</div>}</div>}
                           </div>
