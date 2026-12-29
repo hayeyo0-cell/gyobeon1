@@ -495,6 +495,21 @@ function buildRemoteShiftedGrid(teamKey, team, remoteRoster, targetDate, overrid
   }).filter(Boolean);
 }
 
+// 🟧 전체 화면 - 충당·전일 충당·교번변경 칸을 버튼처럼 볼록하게 (A안)
+(function injectRaisedCellStyle_() {
+  try {
+    if (typeof document === "undefined" || document.getElementById("raised-cell-style")) return;
+    const st = document.createElement("style");
+    st.id = "raised-cell-style";
+    st.textContent = [
+      ".all-cell-real.cell-raised-fill{border:1.5px solid #EF9F27 !important;box-shadow:0 3px 0 #BA7517,0 6px 10px rgba(186,117,23,.35) !important;transform:translateY(-2px);position:relative;z-index:1}",
+      ".all-cell-real.cell-raised-carry{border:1.5px solid #7F77DD !important;box-shadow:0 3px 0 #534AB7,0 6px 10px rgba(83,74,183,.3) !important;transform:translateY(-2px);position:relative;z-index:1}",
+      ".all-cell-real.cell-raised-change{border:1.5px solid #378ADD !important;box-shadow:0 3px 0 #185FA5,0 6px 10px rgba(24,95,165,.3) !important;transform:translateY(-2px);position:relative;z-index:1}"
+    ].join("\n");
+    document.head.appendChild(st);
+  } catch (_) {}
+})();
+
 function buildTeamAnchorFromZip(team) {
   const people = Array.isArray(team?.people) ? team.people : []; const fixedCodes = getGyobunOrder(team); let baseDate = getZipBaseDate(team);
   if (!people.length) return { name: team?.info?.baseName || "", code: normalizeToFixedCode(team, team?.info?.baseName || fixedCodes[0] || ""), anchorDate: baseDate };
@@ -2341,16 +2356,18 @@ function App() {
                           // 🏖️ 그날 휴가자 (운용 충당표 기준) - 칸을 흐리게, 교번엔 줄, 아래에 휴가 종류
                           const vacType = !item.substitutedFrom && item.name ? getOfficialVac(item.teamKey || viewTeam, item.name, browseDate) : null;
                           const customStyle = vacType ? { backgroundColor: "#eef0f3", backgroundImage: "none" } : cellColor ? { backgroundColor: cellColor, backgroundImage: "none" } : item.carry ? { backgroundColor: "#EEEDFE", backgroundImage: "none" } : undefined;
+                          // 🟧 충당(주황)·🌙전일 충당(보라)·🔄교번변경(파랑) 칸은 볼록하게
+                          const raisedCls = vacType || !item.substitutedFrom ? "" : item.changed ? "cell-raised-change" : item.carry ? "cell-raised-carry" : "cell-raised-fill";
                           
                           return (
-                            <div key={`${item.teamKey}-${item.name}-${idx}`} className={`all-cell-real ${isMine ? "cell-my" : ""} ${isMine && isToday ? "cell-my-today" : ""}`} style={customStyle} onClick={() => handleAllCellTap(item)}>
+                            <div key={`${item.teamKey}-${item.name}-${idx}`} className={`all-cell-real ${isMine ? "cell-my" : ""} ${isMine && isToday ? "cell-my-today" : ""} ${raisedCls}`} style={customStyle} onClick={() => handleAllCellTap(item)}>
                               <div className="all-code" style={vacType ? { color: "#9aa1a9", textDecoration: "line-through" } : undefined}>{showCode(item.teamKey || viewTeam, browseDate, item.code) || "-"}</div>
                               <div className="all-name" style={vacType ? { color: "#6b7280" } : undefined}>
                                   {item.displayName || item.name || "-"}
                                   {vacType && <div style={{ fontSize: '9px', fontWeight: 800, color: "#0F6E56", whiteSpace: "nowrap" }}>🏖️{vacType}</div>}
                                   {!vacType && (!item.substitutedFrom || item.changed) && getOfficialStandby(item.teamKey || viewTeam, item.name, browseDate) && <div style={{ fontSize: '9px', fontWeight: 800, color: "#0C447C", whiteSpace: "nowrap" }}>✅대기 확정</div>}
                                   {item.swappedFrom && <div style={{ fontSize: '9px', fontWeight: 800, color: "#7c3aed" }}>🔁교번변경</div>}
-                                  {item.substitutedFrom && (item.carry && !item.changed ? <div style={{ fontSize: '9px', fontWeight: 800, color: "#534AB7", whiteSpace: "nowrap" }}>🌙전일 {item.carry}충당</div> : <div style={{ fontSize: '9px', fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄" : "📢"}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>)}
+                                  {item.substitutedFrom && (item.carry && !item.changed ? <div style={{ fontSize: '8px', fontWeight: 800, color: "#534AB7", whiteSpace: "nowrap", letterSpacing: "-0.4px" }}>🌙전일{item.carry}충당</div> : <div style={{ fontSize: '9px', fontWeight: 800, color: item.changed ? "#185FA5" : "#e08a20", whiteSpace: "nowrap" }}>{item.changed ? "🔄" : "📢"}{showCode(item.teamKey || viewTeam, browseDate, item.substitutedFrom)} {item.changed ? "변경" : "충당"}</div>)}
                                   {searchQuery && (
                                     <div style={{fontSize: '9px', opacity: 0.8, fontWeight: "600"}}>
                                       [{TEAM_LABELS[item.teamKey]}]
