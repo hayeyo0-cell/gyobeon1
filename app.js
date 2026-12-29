@@ -2478,7 +2478,7 @@ function App() {
                               <div className={`month-code-line ${toneClass}`} style={{ cursor: "pointer", borderBottom: "1px dashed #ccc", fontWeight: "900" }} onClick={(e) => { e.stopPropagation(); openMonthShiftEdit(date, item); }}>{(() => { const ic = item?.officialFill ? (item.changed ? "🔄" : "📢") : item?.swappedFrom ? "🔁" : ""; return ic ? <span style={{ fontSize: "0.5em", verticalAlign: "top", marginRight: 1, lineHeight: 1 }}>{ic}</span> : null; })()}{showCode(targetTeamKey, date, item?.code) || "-"}</div>
                               <div className="month-time-wrap">
                                 <div className={`month-time-line ${toneClass}`}>{startTime || "-"}</div>
-                                <div className={`month-time-line ${toneClass}`}>{endTime || ""}</div>
+                                <div className={`month-time-line ${toneClass}`} style={{ letterSpacing: "-0.5px" }}>{endTime ? <><span style={{ fontSize: "0.7em", marginRight: 0 }}>~</span>{String(endTime).replace(/^~/, "")}</> : ""}</div>
                               </div>
                             </div>
                           </button>
