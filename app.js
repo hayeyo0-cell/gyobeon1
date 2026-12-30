@@ -502,9 +502,11 @@ function buildRemoteShiftedGrid(teamKey, team, remoteRoster, targetDate, overrid
     const st = document.createElement("style");
     st.id = "raised-cell-style";
     st.textContent = [
-      ".all-cell-real.cell-raised-fill{border:1.5px solid #EF9F27 !important;box-shadow:0 3px 0 #BA7517,0 6px 10px rgba(186,117,23,.35) !important;transform:translateY(-2px);position:relative;z-index:1}",
-      ".all-cell-real.cell-raised-carry{border:1.5px solid #7F77DD !important;box-shadow:0 3px 0 #534AB7,0 6px 10px rgba(83,74,183,.3) !important;transform:translateY(-2px);position:relative;z-index:1}",
-      ".all-cell-real.cell-raised-change{border:1.5px solid #378ADD !important;box-shadow:0 3px 0 #185FA5,0 6px 10px rgba(24,95,165,.3) !important;transform:translateY(-2px);position:relative;z-index:1}"
+      // 볼록한 느낌: 아래 두꺼운 그림자 + 위쪽 밝은 테두리 + 위에서 아래로 살짝 밝아지는 빛
+      ".all-cell-real.cell-raised-fill,.all-cell-real.cell-raised-carry,.all-cell-real.cell-raised-change{transform:translateY(-3px);position:relative;z-index:1;background-image:linear-gradient(180deg,rgba(255,255,255,.6),rgba(255,255,255,0) 60%) !important}",
+      ".all-cell-real.cell-raised-fill{border:2px solid #EF9F27 !important;box-shadow:inset 0 2px 0 rgba(255,255,255,.85),0 4px 0 #BA7517,0 8px 14px rgba(186,117,23,.38) !important}",
+      ".all-cell-real.cell-raised-carry{border:2px solid #7F77DD !important;box-shadow:inset 0 2px 0 rgba(255,255,255,.85),0 4px 0 #534AB7,0 8px 14px rgba(83,74,183,.34) !important}",
+      ".all-cell-real.cell-raised-change{border:2px solid #378ADD !important;box-shadow:inset 0 2px 0 rgba(255,255,255,.85),0 4px 0 #185FA5,0 8px 14px rgba(24,95,165,.34) !important}"
     ].join("\n");
     document.head.appendChild(st);
   } catch (_) {}
