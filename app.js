@@ -797,8 +797,8 @@ function App() {
     let alive = true;
     let lastRun = 0;
     const run = (force) => {
-      // 앱으로 돌아올 때는 1분에 한 번만 다시 읽어요 (잠깐 다른 앱 갔다 오는 걸 반복해도 읽기가 쌓이지 않게)
-      if (!force && Date.now() - lastRun < 60 * 1000) return;
+      // 📉 앱으로 돌아올 때는 5분에 한 번만 다시 읽어요 (충당 알림이 왔으면 바로 읽어요)
+      if (!force && Date.now() - lastRun < 5 * 60 * 1000) return;
       lastRun = Date.now();
       loadOfficialFills(teamKey, myName, force).then((res) => {
         if (!alive) return;
@@ -829,9 +829,21 @@ function App() {
       }).catch((err) => { console.warn("운용 충당표 불러오기 실패:", err); if (alive) setOfficialFillStatus("❌ 불러오기 실패: " + (err && err.message ? err.message : err)); });
     };
     run(officialFillReload > 0);
-    const onVis = () => { if (document.visibilityState === "visible") run(false); };
+    // 🔔 충당 알림이 오거나 알림을 눌러 들어오면, 5분 안이어도 바로 다시 읽어요 (알림 서비스워커가 알려줘요)
+    let pushPending = false;
+    const onVis = () => { if (document.visibilityState === "visible") { const f = pushPending; pushPending = false; run(f); } };
+    const onSwMsg = (e) => {
+      const t = e && e.data && e.data.type;
+      if (t !== "gyobeon-push" && t !== "gyobeon-open") return;
+      if (document.visibilityState === "visible") { pushPending = false; run(true); } else pushPending = true;
+    };
     document.addEventListener("visibilitychange", onVis);
-    return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
+    try { if (navigator.serviceWorker) { navigator.serviceWorker.addEventListener("message", onSwMsg); navigator.serviceWorker.startMessages && navigator.serviceWorker.startMessages(); } } catch (_) {}
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", onVis);
+      try { if (navigator.serviceWorker) navigator.serviceWorker.removeEventListener("message", onSwMsg); } catch (_) {}
+    };
   }, [mySelection?.teamKey, mySelection?.name, officialFillReload]);
   const [editMode, setEditMode] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -3482,7 +3494,7 @@ const PUSH_PUBLIC = true; // 2026-12-13 경산 공개 (문양은 나중에 - 아
 const PUSH_BOTH_APPS_NOTE = "📌 휴가앱도 폰에 설치했다면 휴가앱 알림도 꼭 허용해 주세요. 꺼져 있으면 휴가앱을 열 때 교번앱 알림이 끊겨요.\n(폰 설정 → 애플리케이션 → 휴가앱 → 알림 → 허용)";
 const PUSH_SW_SCOPE = "./firebase-cloud-messaging-push-scope";
 // 서비스워커 파일 버전 - firebase-messaging-sw.js를 고치면 숫자를 올려요 (폰이 무조건 새 파일을 받게)
-const PUSH_SW_URL = "firebase-messaging-sw.js?v=4";
+const PUSH_SW_URL = "firebase-messaging-sw.js?v=5";
 // 🔎 푸시 진단 기록 - push_tokens/dbg_<이름> 문서에 상태를 남겨요 (Apps Script showTokens로 확인)
 function pushDebug_(myName, fields) {
   try {

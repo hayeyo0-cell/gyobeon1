@@ -1,4 +1,4 @@
-// 교번앱·휴가앱 푸시 알림 받기용 (버전 4 - 알림마다 열 앱 주소 따로)
+// 교번앱·휴가앱 푸시 알림 받기용 (버전 5 - 알림이 오면 열려 있는 앱에 "다시 읽어"라고 알려줘요)
 // 교번앱 저장소(gyobeon1) 맨 위 폴더, app.js·index.html과 같은 곳에 덮어써서 올려주세요.
 // 알림이 오면 "항상" 직접 화면에 띄워요. (안 띄우면 크롬이 알림 등록을 끊어버릴 수 있어요)
 
@@ -17,7 +17,7 @@ function dbg(fields) {
 }
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(Promise.all([self.clients.claim(), dbg({ swActivatedAt: new Date().toISOString(), swVersion: "4" })])));
+self.addEventListener("activate", (e) => e.waitUntil(Promise.all([self.clients.claim(), dbg({ swActivatedAt: new Date().toISOString(), swVersion: "5" })])));
 
 self.addEventListener("push", (event) => {
   let d = {};
@@ -31,7 +31,9 @@ self.addEventListener("push", (event) => {
   const link = data.link || (d.fcmOptions && d.fcmOptions.link) || n.click_action || APP_LINK;
   event.waitUntil(Promise.all([
     self.registration.showNotification(title, { body: body, tag: "gyobeon-fill-" + Date.now(), renotify: true, data: { link: link } }),
-    dbg({ lastPushAt: new Date().toISOString(), lastPushTitle: title + " | " + body })
+    dbg({ lastPushAt: new Date().toISOString(), lastPushTitle: title + " | " + body }),
+    // 열려 있는(뒤에 있는) 교번앱에 알려서, 돌아오면 충당표를 바로 다시 읽게 해요
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => list.forEach((c) => { try { c.postMessage({ type: "gyobeon-push" }); } catch (_) {} })).catch(() => {})
   ]));
 });
 
@@ -51,7 +53,7 @@ self.addEventListener("notificationclick", (event) => {
     try { const u = new URL(link); base = u.origin + u.pathname; } catch (_) {}
     const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const c of list) {
-      if (c.url.indexOf(base) === 0 && "focus" in c) return c.focus();
+      if (c.url.indexOf(base) === 0 && "focus" in c) { try { c.postMessage({ type: "gyobeon-open" }); } catch (_) {} return c.focus(); }
     }
     return self.clients.openWindow(link);
   })());
