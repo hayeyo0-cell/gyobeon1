@@ -3407,7 +3407,10 @@ async function loadTeamFills_(cfg, errors) {
   const standby = {};
   const vacs = {};
   docs.forEach((doc) => {
-    Object.entries((doc && doc.days) || {}).forEach(([date, day]) => {
+    Object.entries((doc && doc.days) || {}).forEach(([date, day0]) => {
+      // 💾 운용이 임시저장만 한 날(draft)은 마지막 확정본(pub)만 보여요 - 확정본이 없으면 그날은 충당 없음
+      const day = day0 && day0.draft ? (day0.pub || null) : day0;
+      if (!day) return;
       const rows = (day && day.rows) || {};
       Object.entries(rows).forEach(([rowKey, r]) => {
         const fill = String((r && r.fill) || "").trim();
